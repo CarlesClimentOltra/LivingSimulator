@@ -86,6 +86,8 @@ async function boot() {
   // Only the town being watched is simulated; the others are drawn from static files and
   // simulated once the visitor goes there (region streaming, Phase 6).
   const first = manifest.regions.some((r) => r.id === focusId) ? focusId : manifest.regions[0].id;
+  const fr = manifest.regions.find((r) => r.id === first)!;
+  view = { x: fr.origin[0] + fr.size / 2, z: fr.origin[1] + fr.size / 2, r: 2500 };
   await loadLive(first, true);
   await fetchRemote();
   const regions = statics();
@@ -139,11 +141,22 @@ function b64(s: string): Uint8Array {
   return out;
 }
 
+// What the camera looks at (world tiles): only towns near it are downloaded in detail;
+// the others are drawn as simple silhouettes from the manifest (region streaming).
+let view = { x: 0, z: 0, r: 2500 };
+
+function inView(r: Manifest['regions'][number]): boolean {
+  if (view.r <= 0) return false;
+  const dx = Math.max(r.origin[0] - view.x, 0, view.x - (r.origin[0] + r.size));
+  const dz = Math.max(r.origin[1] - view.z, 0, view.z - (r.origin[1] + r.size));
+  return Math.hypot(dx, dz) <= view.r;
+}
+
 /** Static files of the towns not simulated here (refetched when the runner publishes). */
 async function fetchRemote(): Promise<boolean> {
   let changed = false;
   for (const r of manifest.regions) {
-    if (regionIds.includes(r.id) || !r.static_file) continue;
+    if (regionIds.includes(r.id) || !r.static_file || !inView(r)) continue;
     if (remote.get(r.id)?.file === r.static_file) continue;
     try {
       const res = await fetch(base + r.static_file, { cache: 'force-cache' });
@@ -164,7 +177,7 @@ async function fetchRemote(): Promise<boolean> {
 function postStatics() {
   const regions = statics();
   sentRoutes.clear();
-  post({ type: 'static', regions, highways: manifest.highways }, regions.flatMap((r) => [r.tiles.buffer, r.buildings.buffer, r.roads.buffer]));
+  post({ type: 'static', regions, highways: manifest.highways, meta: manifest.regions }, regions.flatMap((r) => [r.tiles.buffer, r.buildings.buffer, r.roads.buffer]));
 }
 
 let lastSent = -1;
@@ -370,6 +383,12 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         base = m.base;
         focusId = m.focus ?? 0;
         boot().catch((e) => post({ type: 'error', message: String(e?.message ?? e) }));
+        break;
+      case 'view':
+        view = { x: m.x, z: m.z, r: m.r };
+        fetchRemote()
+          .then((changed) => changed && postStatics())
+          .catch(() => {});
         break;
       case 'focus':
         if (!regionIds.includes(m.region) && manifest.regions.some((r) => r.id === m.region)) {

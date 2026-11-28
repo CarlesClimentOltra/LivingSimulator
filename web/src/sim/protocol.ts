@@ -79,6 +79,8 @@ export interface RegionDynamic {
 export type ToWorker =
   | { type: 'init'; base: string; focus?: number }
   | { type: 'focus'; region: number }
+  /** Where the camera looks (world tiles) and how far it sees. */
+  | { type: 'view'; x: number; z: number; r: number }
   | { type: 'card'; region: number; agent: number; req: number }
   | { type: 'building'; region: number; building: number; req: number }
   | { type: 'stats'; region: number; req: number }
@@ -89,7 +91,7 @@ export type FromWorker =
   | { type: 'ready'; manifest: Manifest; content: string; regions: RegionStatic[] }
   | { type: 'tick'; regions: RegionDynamic[]; routes: { key: string; pts: Int32Array }[]; catchingUp: boolean }
   /** The map or the buildings changed (new sites, streets, openings, growth). */
-  | { type: 'static'; regions: RegionStatic[]; highways?: Manifest['highways'] }
+  | { type: 'static'; regions: RegionStatic[]; highways?: Manifest['highways']; meta?: Manifest['regions'] }
   /** A town is being downloaded / caught up (null when done). */
   | { type: 'busy'; message: string | null }
   | { type: 'reply'; req: number; json: string }
