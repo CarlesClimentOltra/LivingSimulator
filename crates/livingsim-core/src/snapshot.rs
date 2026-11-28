@@ -113,6 +113,18 @@ pub fn decompress(b: &[u8]) -> Result<Vec<u8>, SnapshotError> {
 }
 
 fn encode(kind: Kind, region: u16, tick: u32, payload: &[u8]) -> Vec<u8> {
+    encode_with(kind, region, tick, payload, &compress)
+}
+
+/// Like `encode`, with another zstd compressor (the runner uses a stronger, native one;
+/// any standard zstd frame decodes everywhere, the browser included).
+fn encode_with(
+    kind: Kind,
+    region: u16,
+    tick: u32,
+    payload: &[u8],
+    compress: &dyn Fn(&[u8]) -> Vec<u8>,
+) -> Vec<u8> {
     let hash = hash_bytes(payload);
     let mut out = Vec::with_capacity(HEADER_LEN + payload.len() / 4);
     out.extend_from_slice(MAGIC);
@@ -207,6 +219,11 @@ pub fn decode_world(b: &[u8]) -> Result<World, SnapshotError> {
 
 pub fn encode_region(r: &Region) -> Vec<u8> {
     encode(Kind::Region, r.id, r.tick, &to_bytes(r))
+}
+
+/// Encodes a region with a custom zstd compressor (see `encode_with`).
+pub fn encode_region_with(r: &Region, compress: &dyn Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
+    encode_with(Kind::Region, r.id, r.tick, &to_bytes(r), compress)
 }
 
 pub fn decode_region(b: &[u8]) -> Result<Region, SnapshotError> {

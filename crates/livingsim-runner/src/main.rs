@@ -11,7 +11,7 @@ mod store;
 
 use clap::{Parser, Subcommand};
 use livingsim_core::messages::MessageLog;
-use livingsim_core::snapshot::{self, decode_region, encode_log, encode_region, region_hash};
+use livingsim_core::snapshot::{self, decode_region, encode_log, region_hash};
 use livingsim_core::time::REAL_MS_PER_TICK;
 use livingsim_core::world::{Highway, IntercityGraph};
 use livingsim_core::{catalog, Region, World, WINDOW};
@@ -63,6 +63,14 @@ enum Cmd {
         /// Safety limit on simulated days per run.
         #[arg(long, default_value_t = 400)]
         max_days: u32,
+        /// Publish a checkpoint every N simulated days (plus the frontier). Browsers catch
+        /// up from the latest one before "now", so this trades storage for catch-up time.
+        #[arg(long, default_value_t = 3)]
+        checkpoint_every_days: u32,
+        /// Capacity tests: a brand new world of N unconnected copies of the city template
+        /// (100 ≈ 1 million inhabitants) instead of `world.ron`'s initial world.
+        #[arg(long)]
+        synthetic_cities: Option<u16>,
     },
     /// Print the state hash of a fresh world after N ticks (determinism checks).
     Hash {
@@ -99,7 +107,11 @@ fn main() {
             restore,
             backup,
             max_days,
+            checkpoint_every_days,
+            synthetic_cities,
         } => tick(TickArgs {
+            synthetic_cities,
+            checkpoint_every_days: checkpoint_every_days.max(1),
             base,
             out,
             lead_hours,
@@ -134,6 +146,8 @@ struct TickArgs {
     restore: Option<String>,
     backup: Option<PathBuf>,
     max_days: u32,
+    checkpoint_every_days: u32,
+    synthetic_cities: Option<u16>,
 }
 
 fn write(out: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
@@ -150,6 +164,22 @@ fn tick_at(now: u64, epoch: u64) -> u32 {
 
 fn floor_cp(t: u32) -> u32 {
     t / CHECKPOINT_TICKS * CHECKPOINT_TICKS
+}
+
+/// The checkpoint browsers start from: the latest one at or before `now` (or the first).
+fn base_tick(cps: &[Checkpoint], now: u32) -> u32 {
+    cps.iter()
+        .map(|c| c.tick)
+        .filter(|t| *t <= now)
+        .max()
+        .or_else(|| cps.iter().map(|c| c.tick).min())
+        .unwrap_or(0)
+}
+
+/// Published checkpoints: zstd level 19 (about half the size of the in-engine encoder),
+/// regions in parallel.
+fn strong_compress(b: &[u8]) -> Vec<u8> {
+    zstd::bulk::compress(b, 19).expect("zstd")
 }
 
 fn load_regions(src: &Source, ver: &str, cp: &Checkpoint) -> Result<Vec<Region>, String> {
@@ -204,7 +234,11 @@ fn tick(args: TickArgs) -> Result<(), String> {
                 "no published world: generating a new one (seed {}, start tick {start})",
                 args.seed
             );
-            (World::generate(args.seed, start), epoch, args.seed)
+            let w = match args.synthetic_cities {
+                Some(n) => World::synthetic_at(args.seed, "city", n, start),
+                None => World::generate(args.seed, start),
+            };
+            (w, epoch, args.seed)
         }
         Some(m) => {
             let now_tick = tick_at(args.now, m.epoch_ms);
@@ -216,7 +250,7 @@ fn tick(args: TickArgs) -> Result<(), String> {
                     .iter()
                     .find(|c| c.tick == m.frontier_tick)
                     .ok_or("frontier checkpoint missing from manifest")?;
-                let keep_from = floor_cp(now_tick).saturating_sub(CHECKPOINT_TICKS);
+                let keep_from = base_tick(&m.checkpoints, now_tick);
                 let regions = load_regions(&src, &m.ver, frontier);
                 if regions.is_ok() {
                     for cp in m.checkpoints.iter().filter(|c| c.tick >= keep_from) {
@@ -351,17 +385,23 @@ fn tick(args: TickArgs) -> Result<(), String> {
             });
             new_files.push((log_path(&ver, l.region, from), bytes));
         }
-        let cp = write_checkpoint(&world, &ver, &mut new_files);
-        checkpoints.push(cp);
         days += 1;
+        // Every few days, and always at the frontier (the next run starts from it).
+        let last = world.tick >= target || days >= args.max_days;
+        if last
+            || world
+                .tick
+                .is_multiple_of(args.checkpoint_every_days * CHECKPOINT_TICKS)
+        {
+            let cp = write_checkpoint(&world, &ver, &mut new_files);
+            checkpoints.push(cp);
+        }
     }
     let simulated = world.tick - start_tick;
     eprintln!("simulated {simulated} ticks ({days} days) in {:?}; frontier {} (now {now_tick}, +{} ticks ahead)", started.elapsed(), world.tick, world.tick as i64 - now_tick as i64);
 
-    // ---- Retention: keep one checkpoint before "now" so late visitors still find one.
-    let keep_from = floor_cp(now_tick)
-        .saturating_sub(CHECKPOINT_TICKS)
-        .min(world.tick);
+    // ---- Retention: from the latest checkpoint before "now" (where visitors start).
+    let keep_from = base_tick(&checkpoints, now_tick).min(world.tick);
     checkpoints.retain(|c| c.tick >= keep_from);
     checkpoints.sort_by_key(|c| c.tick);
     logs.retain(|l| l.to > keep_from);
@@ -379,12 +419,14 @@ fn tick(args: TickArgs) -> Result<(), String> {
     }
 
     // Static data of every region at the frontier (for towns a browser does not simulate).
+    // Named after their content, so unchanged towns keep their URL and stay cached.
+    let mut static_files: BTreeMap<u16, String> = BTreeMap::new();
     for r in &world.regions {
-        write(
-            &args.out,
-            &static_path(&ver, world.tick, r.id),
-            static_json(r).as_bytes(),
-        )?;
+        let json = static_json(r);
+        let hash = snapshot::hash_bytes(json.as_bytes()).to_hex();
+        let path = static_path(&ver, r.id, &hash[..16]);
+        write(&args.out, &path, json.as_bytes())?;
+        static_files.insert(r.id, path);
     }
 
     let c = catalog::content();
@@ -412,7 +454,7 @@ fn tick(args: TickArgs) -> Result<(), String> {
                 origin: [r.origin.0, r.origin.1],
                 size: r.map.width,
                 summary: summary_of(r),
-                static_file: static_path(&ver, world.tick, r.id),
+                static_file: static_files.get(&r.id).cloned().unwrap_or_default(),
             })
             .collect(),
         highways: world
@@ -506,15 +548,26 @@ fn static_json(r: &Region) -> String {
 }
 
 fn write_checkpoint(world: &World, ver: &str, files: &mut Vec<(String, Vec<u8>)>) -> Checkpoint {
+    use rayon::prelude::*;
+    let encoded: Vec<(u16, String, Vec<u8>)> = world
+        .regions
+        .par_iter()
+        .map(|r| {
+            (
+                r.id,
+                region_hash(r).to_hex(),
+                snapshot::encode_region_with(r, &strong_compress),
+            )
+        })
+        .collect();
     let mut regions = Vec::new();
-    for r in &world.regions {
-        let bytes = encode_region(r);
+    for (id, hash, bytes) in encoded {
         regions.push(CheckpointRegion {
-            id: r.id,
-            hash: region_hash(r).to_hex(),
+            id,
+            hash,
             bytes: bytes.len() as u64,
         });
-        files.push((cp_path(ver, world.tick, r.id), bytes));
+        files.push((cp_path(ver, world.tick, id), bytes));
     }
     Checkpoint {
         tick: world.tick,
