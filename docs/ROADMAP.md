@@ -1,6 +1,6 @@
 # Living Simulator — Roadmap
 
-> Status: **approved**. Phases 0–7 are implemented; Phase 8 is next.
+> Status: **approved**. Phases 0–8 are implemented (Phase 8 as proven capacity).
 > Every phase ends with something **visible at the public URL**. Phases are ordered so
 > that each one builds on systems that already run live, and scalability work is spread
 > across all of them instead of being left for the end.
@@ -332,6 +332,23 @@ Implemented as:
 - Chunk-level delta snapshots, smarter caching (ETags, immutable versioned paths).
 - Optional free CDN mirror if Pages bandwidth becomes a limit.
 - WebGPU renderer path (optional).
+
+Decisions (approved): prove the capacity (measure, optimise, prepare) with synthetic
+1M-agent worlds; the live world keeps growing at its own pace. No CDN mirror or WebGPU
+for now.
+
+Implemented as (numbers in ARCHITECTURE §13.1):
+- Measured 1M agents: ~12.5 s per simulated day on a CI runner, so **no sharding** is
+  needed yet (documented threshold: ~10M agents).
+- Measured that ~70 % of a checkpoint changes daily, so **no delta snapshots**; instead
+  published checkpoints use **zstd level 19** (about half the size), compressed in
+  parallel.
+- **Checkpoints every 3 simulated days** plus the frontier (configurable).
+- **Content-addressed static files** (immutable URLs, cached by browsers).
+- **Region streaming by view**: details only for towns near the camera, silhouettes for
+  the rest, decluttered labels, a town list instead of buttons when there are many.
+- `livingsim-runner tick --synthetic-cities N` runs the whole pipeline on a synthetic
+  world (used for the measurements).
 
 ## Continuous tracks (all phases)
 
