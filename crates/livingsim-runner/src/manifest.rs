@@ -98,8 +98,8 @@ pub fn ver_of(sim_version: &str) -> String {
     sim_version.chars().take(16).collect()
 }
 
-pub fn static_path(ver: &str, tick: u32, region: u16) -> String {
-    format!("{ver}/static/{tick}/r{region}.json")
+pub fn static_path(ver: &str, region: u16, hash: &str) -> String {
+    format!("{ver}/static/r{region}-{hash}.json")
 }
 
 pub fn cp_path(ver: &str, tick: u32, region: u16) -> String {

@@ -22,7 +22,8 @@ let simTick = 0;
 let catchingUp = false;
 let selected: { region: number; agent: number } | null = null;
 let following = false;
-let activeRegion = 0;
+/** The town being watched (region id). */
+let activeId = 0;
 let reqId = 0;
 const pending = new Map<number, (json: string) => void>();
 
@@ -73,6 +74,10 @@ worker.onmessage = (ev: MessageEvent<FromWorker>) => {
         manifest.highways = m.highways;
         city.highways = m.highways;
       }
+      if (m.meta) {
+        manifest.regions = m.meta;
+        city.setMeta(m.meta);
+      }
       city.rebuild(m.regions);
       people.clearRoutes();
       buildRegionButtons();
@@ -110,13 +115,14 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
   statics = regions;
   city = new City(content, stage.night);
   city.highways = m.highways;
+  city.setMeta(m.regions);
   city.build(regions);
   stage.scene.add(city.group);
   const total = m.regions.reduce((a, r) => a + r.population, 0);
   people = new People(content, city.regions, Math.max(4096, Math.ceil(total * 1.3)));
   stage.scene.add(people.group);
   stage.scene.add(marker);
-  focusRegion(Math.max(0, statics.findIndex((s) => s.info.id === hashTown)));
+  focusRegion(m.regions.some((r) => r.id === hashTown) ? hashTown : m.regions[0].id);
   buildRegionButtons();
   buildLabels();
   $('loading').classList.add('hidden');
@@ -125,37 +131,60 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
   requestAnimationFrame(frame);
 }
 
-function focusRegion(i: number) {
-  const r = statics[i];
+const staticOf = (id: number) => statics.find((s) => s.info.id === id);
+
+function focusRegion(id: number) {
+  const r = manifest.regions.find((x) => x.id === id);
   if (!r) return;
-  activeRegion = i;
-  // Towns drawn from files start being simulated here when the visitor goes there.
-  if (!r.live) worker.postMessage({ type: 'focus', region: r.info.id } satisfies ToWorker);
-  history.replaceState(null, '', r.info.id ? `#town=${r.info.id}` : location.pathname + location.search);
-  stage.lookAt(r.info.origin[0] + r.info.width / 2, r.info.origin[1] + r.info.height / 2);
+  activeId = id;
+  // Towns not simulated here start being simulated when the visitor goes there.
+  if (!staticOf(id)?.live) worker.postMessage({ type: 'focus', region: id } satisfies ToWorker);
+  history.replaceState(null, '', id ? `#town=${id}` : location.pathname + location.search);
+  stage.lookAt(r.origin[0] + r.size / 2, r.origin[1] + r.size / 2);
   following = false;
-  document.querySelectorAll('#regions button').forEach((b, k) => b.classList.toggle('active', k === i));
+  document.querySelectorAll<HTMLElement>('#regions [data-town]').forEach((b) => b.classList.toggle('active', Number(b.dataset.town) === id));
+  const sel = document.querySelector<HTMLSelectElement>('#regions select');
+  if (sel) sel.value = String(id);
   refreshSide();
 }
 
+/** Buttons for a few towns; a drop-down list once the world has many. */
 function buildRegionButtons() {
   const el = $('regions');
   el.replaceChildren();
-  statics.forEach((s, i) => {
-    const b = document.createElement('button');
-    b.className = 'btn';
-    b.textContent = s.info.name;
-    b.addEventListener('click', () => focusRegion(i));
-    el.append(b);
-  });
+  const towns = manifest.regions;
+  if (towns.length <= 6) {
+    for (const r of towns) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.dataset.town = String(r.id);
+      b.textContent = r.name;
+      b.classList.toggle('active', r.id === activeId);
+      b.addEventListener('click', () => focusRegion(r.id));
+      el.append(b);
+    }
+  } else {
+    const sel = document.createElement('select');
+    sel.className = 'btn';
+    for (const r of [...towns].sort((a, b) => b.population - a.population)) {
+      const o = document.createElement('option');
+      o.value = String(r.id);
+      o.textContent = `${r.name} (${r.population.toLocaleString('en-US')})`;
+      sel.append(o);
+    }
+    sel.value = String(activeId);
+    sel.addEventListener('change', () => focusRegion(Number(sel.value)));
+    el.append(sel);
+  }
   const world = document.createElement('button');
   world.className = 'btn';
   world.textContent = 'World';
   world.addEventListener('click', () => {
-    const minX = Math.min(...statics.map((s) => s.info.origin[0]));
-    const maxX = Math.max(...statics.map((s) => s.info.origin[0] + s.info.width));
-    const minZ = Math.min(...statics.map((s) => s.info.origin[1]));
-    const maxZ = Math.max(...statics.map((s) => s.info.origin[1] + s.info.height));
+    const rs = manifest.regions;
+    const minX = Math.min(...rs.map((r) => r.origin[0]));
+    const maxX = Math.max(...rs.map((r) => r.origin[0] + r.size));
+    const minZ = Math.min(...rs.map((r) => r.origin[1]));
+    const maxZ = Math.max(...rs.map((r) => r.origin[1] + r.size));
     stage.lookAt((minX + maxX) / 2, (minZ + maxZ) / 2);
     // Fit every town (the camera shows roughly 1/zoom * 120 tiles across).
     stage.camera.zoom = Math.min(0.3, 130 / Math.max(maxX - minX, maxZ - minZ, 1));
@@ -180,10 +209,11 @@ if (window.innerWidth < 720) $('side').classList.add('collapsed');
 
 async function refreshSide() {
   if (!statics.length) return;
-  const r = statics[activeRegion];
-  const region = r.info.id;
-  if (!r.live) {
-    $('side-body').replaceChildren(h('h2', {}, r.info.name), h('p', { class: 'muted' }, 'Loading this town…'));
+  const r = staticOf(activeId);
+  const region = activeId;
+  const name = manifest.regions.find((x) => x.id === activeId)?.name ?? '';
+  if (!r?.live) {
+    $('side-body').replaceChildren(h('h2', {}, name), h('p', { class: 'muted' }, 'Loading this town…'));
     return;
   }
   if (sideTab === 'stats') {
@@ -191,7 +221,7 @@ async function refreshSide() {
     if (s) renderStats($('side-body'), s);
   } else {
     const n = await ask<NewsLine[] | null>({ type: 'news', region });
-    if (n) renderNews($('side-body'), r.info.name, n);
+    if (n) renderNews($('side-body'), name, n);
   }
 }
 
@@ -203,21 +233,20 @@ function buildLabels() {
   const layer = $('labels');
   layer.replaceChildren();
   labels.length = 0;
-  statics.forEach((s, i) => {
-    const m = manifest.regions.find((r) => r.id === s.info.id);
-    const sum = m?.summary;
+  manifest.regions.forEach((m) => {
+    const sum = m.summary;
     const parent = sum?.parent != null ? manifest.regions.find((r) => r.id === sum.parent)?.name : null;
     const el = h(
       'button',
       { class: 'town-label' },
-      h('strong', {}, s.info.name),
-      h('span', {}, `${(m?.population ?? s.info.population).toLocaleString('en-US')} people`),
+      h('strong', {}, m.name),
+      h('span', {}, `${m.population.toLocaleString('en-US')} people`),
       sum ? h('span', { class: 'muted' }, `${(sum.unemployment_permille / 10).toFixed(1)}% unemployed · ${sum.under_construction} building sites`) : null,
       sum?.technologies ? h('span', { class: 'muted' }, `${sum.technologies} new technologies`) : null,
       parent ? h('span', { class: 'muted' }, `founded by settlers from ${parent}`) : null,
     );
     el.addEventListener('click', () => {
-      focusRegion(i);
+      focusRegion(m.id);
       stage.camera.zoom = 1;
       stage.camera.updateProjectionMatrix();
     });
@@ -226,18 +255,44 @@ function buildLabels() {
   });
 }
 
+// Tell the worker where the camera looks, so it downloads the towns nearby in detail.
+let lastView = { x: NaN, z: NaN, zoom: NaN, at: 0 };
+function sendView(now: number) {
+  if (now - lastView.at < 1000) return;
+  const { x, z } = stage.target;
+  const zoom = stage.camera.zoom;
+  if (Math.hypot(x - lastView.x, z - lastView.z) < 150 && Math.abs(zoom - lastView.zoom) < lastView.zoom * 0.3) return;
+  lastView = { x, z, zoom, at: now };
+  // The view spans about 120/zoom tiles; load a little beyond it. Zoomed far out, towns
+  // are only silhouettes (no detailed downloads).
+  const r = zoom < 0.25 ? 0 : Math.min(1500, Math.max(600, 110 / zoom));
+  worker.postMessage({ type: 'view', x, z, r } satisfies ToWorker);
+}
+
 const tmpV = new THREE.Vector3();
 function updateLabels() {
   const show = stage.camera.zoom < 0.45;
   $('labels').classList.toggle('hidden', !show);
   if (!show) return;
   const rect = stage.renderer.domElement.getBoundingClientRect();
-  statics.forEach((s, i) => {
+  // Biggest towns first; a label that would overlap one already shown is hidden.
+  const order = manifest.regions.map((_, i) => i).sort((a, b) => manifest.regions[b].population - manifest.regions[a].population);
+  const shown: [number, number][] = [];
+  for (const i of order) {
+    const m = manifest.regions[i];
     const el = labels[i];
-    if (!el) return;
-    tmpV.set(s.info.origin[0] + s.info.width / 2, 2, s.info.origin[1] + s.info.height / 2).project(stage.camera);
-    el.style.transform = `translate(${((tmpV.x + 1) / 2) * rect.width}px, ${((1 - tmpV.y) / 2) * rect.height}px) translate(-50%, -50%)`;
-  });
+    if (!el) continue;
+    tmpV.set(m.origin[0] + m.size / 2, 2, m.origin[1] + m.size / 2).project(stage.camera);
+    const x = ((tmpV.x + 1) / 2) * rect.width;
+    const y = ((1 - tmpV.y) / 2) * rect.height;
+    const onScreen = Math.abs(tmpV.x) <= 1.1 && Math.abs(tmpV.y) <= 1.1;
+    const free = shown.every(([sx, sy]) => Math.abs(sx - x) > 190 || Math.abs(sy - y) > 90);
+    const visible = onScreen && free;
+    el.style.display = visible ? '' : 'none';
+    if (!visible) continue;
+    shown.push([x, y]);
+    el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  }
 }
 
 // ---------------------------------------------------------------- cards and picking
@@ -266,7 +321,7 @@ async function openBuilding(region: number, building: number) {
 }
 
 setSiteHandler((b) => {
-  const s = statics[activeRegion];
+  const s = staticOf(activeId);
   if (!s) return;
   openBuilding(s.info.id, b);
   const o = b * 9;
@@ -348,6 +403,7 @@ function frame() {
     marker.visible = false;
   }
   updateLabels();
+  sendView(now);
   $('time').textContent = formatClock(t);
   $('date').textContent = formatDate(t) + (catchingUp ? ' · catching up…' : '');
   stage.render();

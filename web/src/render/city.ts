@@ -230,6 +230,12 @@ export class City {
   private layer = new THREE.Group();
   // Building sites.
   private siteData: Uint32Array[] = [];
+  /** Every town of the world (from the manifest); towns without static data are drawn as
+   * simple silhouettes (impostors). */
+  private meta: { id: number; origin: [number, number]; size: number; population: number }[] = [];
+  setMeta(meta: { id: number; origin: [number, number]; size: number; population: number }[]) {
+    this.meta = meta;
+  }
   /** Highways between towns (from the manifest). */
   highways: { a: number; b: number; length_tiles: number }[] = [];
   // Incidents: a floating marker for a few hours, police tape around serious ones.
@@ -574,6 +580,44 @@ export class City {
     this.addTrees(trees);
     this.addHighways(statics);
     this.addLand(statics);
+    this.addImpostors(statics);
+  }
+
+  /**
+   * Far towns (not downloaded): a pale ground square and a cluster of grey blocks whose
+   * number follows the population, enough to read the world map from far away.
+   */
+  private addImpostors(statics: RegionStatic[]) {
+    const far = this.meta.filter((m) => !statics.some((s) => s.info.id === m.id));
+    if (!far.length) return;
+    const ground = new THREE.MeshLambertMaterial({ color: 0xa5c98a });
+    const blocks: THREE.Matrix4[] = [];
+    const q = new THREE.Quaternion();
+    for (const m of far) {
+      const g = new THREE.Mesh(new THREE.PlaneGeometry(m.size, m.size).rotateX(-Math.PI / 2), ground);
+      g.position.set(m.origin[0] + m.size / 2, 0.01, m.origin[1] + m.size / 2);
+      this.layer.add(g);
+      const n = Math.min(400, Math.max(12, Math.round(m.population / 40)));
+      const spread = Math.min(m.size * 0.45, 25 + Math.sqrt(n) * 7);
+      for (let k = 0; k < n; k++) {
+        const r = Math.sqrt(hash(m.id, k, 61)) * spread;
+        const a = hash(m.id, k, 62) * Math.PI * 2;
+        const hgt = 0.6 + hash(m.id, k, 63) * hash(m.id, k, 64) * (6 * (1 - r / spread) + 1);
+        blocks.push(
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(m.origin[0] + m.size / 2 + Math.cos(a) * r, 0, m.origin[1] + m.size / 2 + Math.sin(a) * r),
+            q,
+            new THREE.Vector3(4, hgt, 4),
+          ),
+        );
+      }
+    }
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xb0bec5 }), Math.max(1, blocks.length));
+    blocks.forEach((b, k) => im.setMatrixAt(k, b));
+    im.count = blocks.length;
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    this.layer.add(im);
   }
 
   private addTrees(trees: [number, number, number][]) {
@@ -653,12 +697,17 @@ export class City {
    * where towns will expand (Phase 4).
    */
   private addLand(statics: RegionStatic[]) {
+    // Every town, downloaded or not.
+    const rects = [
+      ...statics.map((s) => [s.info.origin[0], s.info.origin[1], s.info.width, s.info.height]),
+      ...this.meta.map((m) => [m.origin[0], m.origin[1], m.size, m.size]),
+    ];
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-    for (const s of statics) {
-      minX = Math.min(minX, s.info.origin[0]);
-      minZ = Math.min(minZ, s.info.origin[1]);
-      maxX = Math.max(maxX, s.info.origin[0] + s.info.width);
-      maxZ = Math.max(maxZ, s.info.origin[1] + s.info.height);
+    for (const [x, z, w, h] of rects) {
+      minX = Math.min(minX, x);
+      minZ = Math.min(minZ, z);
+      maxX = Math.max(maxX, x + w);
+      maxZ = Math.max(maxZ, z + h);
     }
     const margin = 2500;
     const x0 = minX - margin, z0 = minZ - margin;
@@ -708,7 +757,7 @@ export class City {
     for (let i = 0; i < 260; i++) {
       const cx = minX - 400 + hash(i, 1, 91) * (maxX - minX + 800);
       const cz = minZ - 400 + hash(i, 2, 91) * (maxZ - minZ + 800);
-      const inside = statics.some((s) => cx > s.info.origin[0] - 6 && cx < s.info.origin[0] + s.info.width + 6 && cz > s.info.origin[1] - 6 && cz < s.info.origin[1] + s.info.height + 6);
+      const inside = rects.some(([x, z, w, h]) => cx > x - 6 && cx < x + w + 6 && cz > z - 6 && cz < z + h + 6);
       if (inside) continue;
       const n = 8 + Math.floor(hash(i, 3, 91) * 30);
       const r = 4 + hash(i, 4, 91) * 10;

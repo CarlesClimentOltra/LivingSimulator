@@ -99,6 +99,11 @@ impl World {
 
     /// Generates `n` copies of the given template, unconnected (for benchmarks).
     pub fn synthetic(seed: u64, template: &str, n: u16) -> World {
+        World::synthetic_at(seed, template, n, 0)
+    }
+
+    /// Like `synthetic`, with the clock set to `start` (a window boundary).
+    pub fn synthetic_at(seed: u64, template: &str, n: u16, start: Tick) -> World {
         let c = content();
         let t = c
             .world
@@ -109,7 +114,7 @@ impl World {
         let specs: Vec<(u16, u16)> = (0..n)
             .map(|i| (t, i % c.names.styles.len() as u16))
             .collect();
-        World::generate_with(seed, 0, &specs, false)
+        World::generate_with(seed, start, &specs, false)
     }
 
     fn generate_with(seed: u64, start: Tick, specs: &[(u16, u16)], connect: bool) -> World {

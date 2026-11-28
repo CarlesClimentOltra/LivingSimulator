@@ -635,8 +635,38 @@ on `SharedArrayBuffer`).
 | Region checkpoint size, 10k agents, compressed            | < 2 MB |
 | Runner wall time per cron run (20 min real ≈ 8 sim h), 10k agents | < 1 min incl. build cache |
 
+### 13.1 Measured capacity (Phase 8)
+
+| Measurement | Result |
+|---|---|
+| 1 simulated day, 1M agents (100 cities), CI runner | ≈ 12.5 s (target 60 s) |
+| Whole runner pipeline, 1M agents, first run (6 days + publishing) | ≈ 165 s on 4 cores |
+| Runner continuation, 1M agents (1 day + publishing) | ≈ 45 s |
+| Region checkpoint, 10k agents: raw / in-engine zstd / published zstd-19 | 4.2 MB / 1.7 MB / ≈ 0.8–0.9 MB |
+| Day-to-day change of a checkpoint (4 KB blocks) | ≈ 70 % of blocks |
+| Published files, 1M agents, checkpoints every 3 days | ≈ 300–400 MB (Pages limit: 1 GB) |
+| Browser, 1M-agent world: files fetched at start | 1 checkpoint + statics of nearby towns (7 of 100) |
+
+Decisions taken from these numbers:
+* **No sharding yet.** One GitHub Actions job advances a 1M-agent world by a simulated day
+  in ~13 s, far below the 20-minute cron interval; the runner already uses every core
+  (`rayon`, regions in parallel). Sharding across jobs would need a cross-job exchange
+  every simulated hour and is only worth it at roughly 10M agents.
+* **No delta snapshots.** About 70 % of a checkpoint changes every simulated day (agents'
+  needs, money, journals), so deltas would save little; a stronger compressor (zstd level
+  19 in the runner, decoded by the same `ruzstd` in the browser) halves every file instead.
+* **Fewer checkpoints.** One every 3 simulated days (`--checkpoint-every-days`) plus the
+  frontier; browsers catch up from the latest one before "now" (≤ 3 days, ~1.2 s for a
+  city in WASM, only for the town being watched).
+* **Immutable static files.** Each town's static data is named after its content hash, so
+  unchanged towns keep their URL and stay in the browser cache.
+* **Region streaming by view.** Only the watched town is simulated, only towns near the
+  camera are downloaded in detail, the rest are silhouettes from the manifest, and labels
+  hide when they overlap.
+
 Synthetic worlds for 100k/1M are made by replicating generated regions with different
-seeds (no rendering involved). CI stores results with `github-action-benchmark` in a small
+seeds (no rendering involved); `livingsim-runner tick --synthetic-cities 100` runs the whole
+publishing pipeline on one. CI stores results with `github-action-benchmark` in a small
 `bench-data` branch (JSON only) and comments/alerts when a metric regresses by more than
 25 % (wall time, noisy) or 5 % (deterministic counters such as events/day and bytes/agent,
 which are also reported).
