@@ -857,6 +857,7 @@ impl Region {
             }
         };
         let import_price = econ.farm_price_cents * econ.import_price_permille as i64 / 1000;
+        let payroll = self.payroll_by_firm();
         let mut import_left = econ.import_cap_per_day * warehouses.len().max(1) as u32;
 
         // 1. Warehouses buy from local farms, up to the retail demand they serve.
@@ -909,7 +910,12 @@ impl Region {
                     let unit = bought_cost / bought_qty as i64;
                     let wh = &mut self.systems.economy.firms[w];
                     wh.unit_cost = unit;
-                    wh.price = unit * (1000 + econ.wholesale_markup_permille as i64) / 1000;
+                    // Cost-plus: food cost with a markup, plus the warehouse's wages spread
+                    // over what it sold yesterday (capped), so a warehouse can pay its staff.
+                    let sold = (wh.revenue_yesterday / wh.price.max(1)).max(1);
+                    let labour = (payroll[w] / sold).min(unit * 2);
+                    wh.price =
+                        unit * (1000 + econ.wholesale_markup_permille as i64) / 1000 + labour;
                 }
             }
         }
