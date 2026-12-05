@@ -350,6 +350,18 @@ Implemented as (numbers in ARCHITECTURE §13.1):
 - `livingsim-runner tick --synthetic-cities N` runs the whole pipeline on a synthetic
   world (used for the measurements).
 
+## Maintenance log
+
+- **Unemployment review (day ~200 of the live world).** City unemployment had drifted
+  from 8 % to ~15 %. Diagnosis (`examples/jobs.rs` on the published checkpoints, then
+  90-day projections with `examples/health.rs`): savings kept growing while restaurants,
+  bars and warehouses could not pay their staff, so ~750 positions stayed empty. Two
+  fixes: a **wealth effect** (a price weighs less the more savings one has,
+  `spending_reference_savings_cents`) and **cost-plus wholesale prices** (warehouses add
+  their wages per unit sold, at most the food cost again). Projection at 90 days:
+  unemployment 15.8 % → 9.1 %, warehouses in debt 37/58 → 1/59, restaurant customers
+  ×2.8, a meal at the shop $5.1 → $7.6.
+
 ## Continuous tracks (all phases)
 
 - Content: more professions, buildings, activities, name styles (good first issues).
