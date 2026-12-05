@@ -689,6 +689,9 @@ pub struct EconomyDef {
     /// Price bounds relative to the base price (‰).
     pub min_price_permille: u16,
     pub max_price_permille: u16,
+    /// Savings at which a price weighs normally when choosing what to do; with more
+    /// savings people spend more easily, with less they hold back (wealth effect).
+    pub spending_reference_savings_cents: i64,
 }
 
 /// Region templates used by the world generator.

@@ -725,7 +725,10 @@ impl Region {
             // Travel and money costs, personality.
             score -= travel as i64 * 22;
             let thrifty = traits::get(tr, traits::THRIFTY) as i64;
-            score -= cost * (thrifty + 4) / 40;
+            // Wealth effect: a price weighs less the more savings one has.
+            let r = c.content.economy.spending_reference_savings_cents;
+            let weight = 2 * r * 1000 / (r + money.max(0));
+            score -= cost * (thrifty + 4) / 40 * weight / 1000;
             if money < 5_000 {
                 score -= cost / 2;
             }
