@@ -911,9 +911,9 @@ impl Region {
                     let wh = &mut self.systems.economy.firms[w];
                     wh.unit_cost = unit;
                     // Cost-plus: food cost with a markup, plus the warehouse's wages spread
-                    // over what it sold yesterday (capped), so a warehouse can pay its staff.
+                    // over what it sold yesterday (at most the food cost again), so a warehouse can pay its staff.
                     let sold = (wh.revenue_yesterday / wh.price.max(1)).max(1);
-                    let labour = (payroll[w] / sold).min(unit * 2);
+                    let labour = (payroll[w] / sold).min(unit);
                     wh.price =
                         unit * (1000 + econ.wholesale_markup_permille as i64) / 1000 + labour;
                 }
