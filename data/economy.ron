@@ -36,4 +36,9 @@
     // Prices.
     price_step_permille: 30,
     price_bounds_permille: (600, 2500),
+
+    // Wealth effect: with these savings a price weighs normally when people choose what to
+    // do; twice as much with no savings, much less when they have plenty. Without it,
+    // savings pile up while restaurants, bars and cinemas stay empty.
+    spending_reference_savings_cents: 200000,
 )

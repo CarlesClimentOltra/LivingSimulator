@@ -22,7 +22,7 @@ fn main() {
                 let p = &s.demography;
                 println!("{:<10} day+{:>3} pop {:>5} | unemp {:>3}‰ meal ${:.2} rent ${} treasury ${}k tax {}‰ open {} closed {} | births30 {} deaths30 {} couples {} ill {} preg {} | commute out {} in {} | savings ${} | Δmoney {}",
                     r.name(), d, s.population, e.unemployment_permille, e.food_price_cents as f64 / 100.0, e.avg_rent_cents / 100, e.treasury_cents / 100_000, e.income_tax_permille,
-                    e.firms_open, e.firms_closed, p.births_30d, p.deaths_30d, p.couples, p.ill, p.pregnant, p.commuters_out, p.commuters_in, s.avg_money_cents / 100, r.money_total() - start[ri]);
+                    e.firms_open, e.firms_closed, p.births_30d, p.deaths_30d, p.couples, p.ill, p.pregnant, p.commuters_out, p.commuters_in, s.avg_money_cents / 100, r.money_total() - start.get(ri).copied().unwrap_or(r.money_total()));
                 let k = &s.construction;
                 println!(
                     "{:<10}          map {}x{} | building {} finished {} streets {} | {}",
@@ -44,6 +44,16 @@ fn main() {
             for _ in 0..24 {
                 w.step_window();
             }
+        }
+    }
+    // Optional: save the projected regions (for other examples, e.g. `jobs`).
+    if let Ok(dir) = std::env::var("HEALTH_OUT") {
+        for r in &w.regions {
+            std::fs::write(
+                format!("{dir}/r{}.bin.zst", r.id),
+                livingsim_core::snapshot::encode_region(r),
+            )
+            .unwrap();
         }
     }
 }

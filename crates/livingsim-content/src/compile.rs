@@ -600,6 +600,7 @@ pub fn compile(raw: &RawContent) -> Result<Content, ContentError> {
             price_step_permille: e.price_step_permille,
             min_price_permille: e.price_bounds_permille.0.max(1),
             max_price_permille: e.price_bounds_permille.1.max(e.price_bounds_permille.0),
+            spending_reference_savings_cents: e.spending_reference_savings_cents.max(1),
         },
         None => {
             ctx.err("economy.ron is missing");

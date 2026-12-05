@@ -230,6 +230,7 @@ pub struct Economy {
     pub price_step_permille: u16,
     /// (min, max) price relative to the base price.
     pub price_bounds_permille: (u16, u16),
+    pub spending_reference_savings_cents: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
