@@ -654,7 +654,10 @@ export class City {
           roofsF.setMatrixAt(fi, m);
           roofsF.setColorAt(fi++, col);
           if (solar && hash(b, ri, 31) < 0.6) {
-            panels.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, height + 0.08, cz), q, new THREE.Vector3(bw * 0.7, 0.03, bd * 0.7)));
+            // Two rows of panels in the middle of the terrace.
+            const pw = bw * FOOT * 0.6, pd = bd * FOOT * 0.18;
+            panels.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, height + 0.08, cz - bd * FOOT * 0.14), q, new THREE.Vector3(pw, 0.04, pd)));
+            panels.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, height + 0.08, cz + bd * FOOT * 0.14), q, new THREE.Vector3(pw, 0.04, pd)));
           }
         }
       }
@@ -694,7 +697,7 @@ export class City {
       this.layer.add(im);
     }
     // Solar panels (Phase 7): dark glass over part of the flat roofs.
-    const solarPanels = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x27477d }), Math.max(1, panels.length));
+    const solarPanels = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x4a6fa5 }), Math.max(1, panels.length));
     panels.forEach((pm, k) => solarPanels.setMatrixAt(k, pm));
     solarPanels.count = panels.length;
     solarPanels.instanceMatrix.needsUpdate = true;
