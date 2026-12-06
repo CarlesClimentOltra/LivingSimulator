@@ -205,3 +205,41 @@ pub fn roads_packed(r: &Region) -> Vec<u32> {
     }
     out
 }
+
+/// Tags of places worth a label on the map.
+const LABELLED: &[&str] = &[
+    "shop",
+    "restaurant",
+    "cafe",
+    "bar",
+    "gym",
+    "cinema",
+    "school",
+    "university",
+    "hospital",
+    "police",
+    "town_hall",
+    "daycare",
+    "lab",
+    "real_estate",
+];
+
+/// `[[building, name], …]` for buildings with a labelled tag (JSON).
+pub fn place_names_json(r: &Region) -> String {
+    let c = crate::catalog::content();
+    let tags: Vec<u16> = LABELLED.iter().filter_map(|t| c.tag(t)).collect();
+    let mut out = String::from("[");
+    for b in 0..r.buildings.len() as u32 {
+        let d = &c.buildings[r.buildings.def[b as usize] as usize];
+        if !d.tags.iter().any(|t| tags.contains(t)) {
+            continue;
+        }
+        let name = r.building_name(b).replace('\\', "").replace('"', "'");
+        if out.len() > 1 {
+            out.push(',');
+        }
+        out.push_str(&format!("[{b},\"{name}\"]"));
+    }
+    out.push(']');
+    out
+}

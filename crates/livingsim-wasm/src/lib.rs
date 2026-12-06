@@ -118,6 +118,12 @@ impl Sim {
         Ok(self.get(region)?.region.map.kind.clone())
     }
 
+    /// Names of the places people go to (shops, cafés, bars…), for labels on the map:
+    /// JSON `[[building, name], …]`.
+    pub fn place_names(&self, region: u16) -> Result<String, JsError> {
+        Ok(render::place_names_json(&self.get(region)?.region))
+    }
+
     pub fn buildings(&self, region: u16) -> Result<Vec<u32>, JsError> {
         Ok(render::buildings_packed(&self.get(region)?.region))
     }

@@ -12,10 +12,17 @@ export class Stage {
   readonly hemi = new THREE.HemisphereLight(0xdfefff, 0x6b8f4e, 1.2);
   /** World units visible vertically at zoom 1. */
   private readonly viewSize = 60;
-  private readonly offset = new THREE.Vector3(1, 1.15, 1).normalize().multiplyScalar(3000);
-  private readonly daySky = new THREE.Color(0x9fd8ef);
+  // A fairly steep view (about 52°) so streets between blocks stay visible.
+  private readonly offset = new THREE.Vector3(1, 1.8, 1).normalize().multiplyScalar(3000);
+  private readonly daySky = new THREE.Color(0xbfe3ef);
   private readonly duskSky = new THREE.Color(0xf2a37b);
   private readonly nightSky = new THREE.Color(0x0e1a33);
+  /** Sun shadows: on desktops, off on phones (fluidity first); `?shadows=0|1` overrides. */
+  readonly shadows: boolean;
+  /** Set when frames are slow with shadows on: they stay off for the session. */
+  private slow = false;
+  private frameMs: number[] = [];
+  private lastFrame = 0;
   /** 0 = day … 1 = night (shared with materials). */
   readonly night = { value: 0 };
   onUserMove: () => void = () => {};
@@ -25,7 +32,14 @@ export class Stage {
     // Phones: fewer pixels keep the frame rate (and the battery) reasonable.
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.5 : 2));
-    this.renderer.shadowMap.enabled = false;
+    const forced = new URLSearchParams(location.search).get('shadows');
+    this.shadows = forced !== null ? forced !== '0' : !coarse;
+    this.renderer.shadowMap.enabled = this.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.castShadow = this.shadows;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.02;
     container.appendChild(this.renderer.domElement);
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 9000);
     this.camera.zoom = 1.1;
@@ -68,15 +82,47 @@ export class Stage {
     this.night.value = 1 - d;
     const sky = this.nightSky.clone().lerp(this.duskSky, Math.min(1, d * 2)).lerp(this.daySky, Math.max(0, d * 2 - 1));
     (this.scene.background as THREE.Color).copy(sky);
-    this.sun.intensity = 0.15 + 2.1 * d;
-    this.hemi.intensity = 0.35 + 0.9 * d;
-    this.hemi.color.setRGB(0.55 + 0.35 * d, 0.6 + 0.33 * d, 0.85 + 0.15 * d);
+    // Warm sun, bright sky light: soft pastel shading with clear shadows.
+    this.sun.intensity = 0.15 + 2.3 * d;
+    this.sun.color.setRGB(1, 0.94 + 0.04 * d, 0.86 + 0.08 * d);
+    this.hemi.intensity = 0.4 + 0.8 * d;
+    this.hemi.color.setRGB(0.6 + 0.35 * d, 0.65 + 0.32 * d, 0.85 + 0.15 * d);
     const angle = ((tick % 1440) / 1440) * Math.PI * 2;
     this.sun.position.set(this.target.x + Math.cos(angle) * 100, 160, this.target.z + 80 + Math.sin(angle) * 40);
     this.sun.target.position.copy(this.target);
+    if (this.shadows) {
+      // The shadow map covers what the camera sees; far away, no shadows at all.
+      const half = Math.min(140, (this.viewSize / this.camera.zoom) * 0.9);
+      const cam = this.sun.shadow.camera;
+      this.sun.castShadow = !this.slow && this.camera.zoom > 0.8 && d > 0.05;
+      if (cam.right !== half) {
+        cam.left = -half;
+        cam.right = half;
+        cam.top = half;
+        cam.bottom = -half;
+        cam.near = 1;
+        cam.far = 600;
+        cam.updateProjectionMatrix();
+      }
+    }
   }
 
   render() {
+    // Fluidity first: if frames take too long while shadows are drawn, turn them off.
+    const now = performance.now();
+    if (this.lastFrame && this.sun.castShadow && !this.slow) {
+      this.frameMs.push(now - this.lastFrame);
+      if (this.frameMs.length > 120) {
+        this.frameMs.shift();
+        const avg = this.frameMs.reduce((a, b) => a + b, 0) / this.frameMs.length;
+        if (avg > 28) {
+          this.slow = true;
+          this.sun.castShadow = false;
+          console.info(`shadows off: ${avg.toFixed(1)} ms per frame`);
+        }
+      }
+    }
+    this.lastFrame = now;
     this.updateCamera();
     this.renderer.render(this.scene, this.camera);
   }

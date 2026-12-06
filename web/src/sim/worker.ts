@@ -236,6 +236,7 @@ function liveStatic(id: number): RegionStatic {
       buildings,
       roads: sim.roads(id),
       live: true,
+      names: JSON.parse(sim.place_names(id)),
     };
   }
 }
