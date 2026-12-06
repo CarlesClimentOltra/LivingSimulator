@@ -362,6 +362,14 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   unemployment 15.8 % → 9.1 %, warehouses in debt 37/58 → 1/59, restaurant customers
   ×2.8, a meal at the shop $5.1 → $7.6.
 
+- **New visual style.** Pastel facades, sun shadows on desktops (only when zoomed in,
+  off automatically when frames get slow, none on phones), cheap ambient occlusion,
+  framed windows, cornices and parapets, shop fronts with awnings, rooftop tanks and
+  machines; buildings cover 80 % of their plot with wide pavements and a steeper camera
+  so streets and people stay visible; street lamps, centre lines, zebra crossings, parks
+  and plazas with paths, fountains and benches; names of shops, cafés and schools when
+  zoomed in. Rendering only: the simulation is unchanged.
+
 ## Continuous tracks (all phases)
 
 - Content: more professions, buildings, activities, name styles (good first issues).

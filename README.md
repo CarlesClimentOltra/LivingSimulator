@@ -33,7 +33,8 @@ sees the same city at the same moment, and it keeps living when nobody is lookin
 
 ## What you can do
 
-- Drag to move, scroll or pinch to zoom. Zoom in close and the buildings turn see-through,
+- Drag to move, scroll or pinch to zoom; zoomed in, shops, cafés and schools show their
+  names. Zoom in close and the buildings turn see-through,
   so you can watch people sleeping, working at their desks or watching TV.
 - Click anyone to open their **card**: name, age, family tree, partner, education,
   health, job, needs, money and a **diary** of their latest moments. Press *Follow* to keep the camera on them.
