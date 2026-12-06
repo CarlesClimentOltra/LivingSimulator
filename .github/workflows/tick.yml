@@ -33,7 +33,7 @@ env:
   WASM_BINDGEN_VERSION: 0.2.130
   # How far ahead of real time the world is published: visitors keep watching even if
   # scheduled runs are delayed this long.
-  LEAD_HOURS: 12
+  LEAD_HOURS: 24
   BACKUP_RELEASE: world-backups
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 60
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -89,7 +89,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist
+      # GitHub Pages sometimes answers "Deployment failed, try again later" for a while:
+      # retry twice before giving up (the world is published far ahead, so a late deploy
+      # is harmless).
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        run: sleep 180
+      - id: deploy3
+        if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Daily backup to a release asset

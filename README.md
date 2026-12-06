@@ -64,7 +64,7 @@ You cannot do anything else. Nothing you do can change the world.
  ┌──────────────────────────────┐   GitHub Pages   ┌───────────────────────────────┐
  │ livingsim-runner (Rust)      │ ───────────────▶ │ Web Worker: livingsim-wasm    │
  │ • continue from last state   │  manifest.json   │ • download one region + log   │
- │ • simulate up to now + 12 h  │  region files    │ • catch up to "now" (<1 s)    │
+ │ • simulate up to now + 24 h  │  region files    │ • catch up to "now" (<1 s)    │
  │ • publish checkpoints + log  │  message logs    │ • then 1 tick every 2.5 s     │
  └──────────────────────────────┘                  │ Three.js: instanced low-poly  │
                                                    └───────────────────────────────┘
