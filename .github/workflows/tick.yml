@@ -10,7 +10,9 @@ name: Tick the world
 
 on:
   schedule:
-    - cron: "*/20 * * * *"
+    # Off the busy :00/:20/:40 minutes: GitHub delays (or skips) scheduled runs under
+    # load, sometimes for hours, so the world is also published well ahead (LEAD_HOURS).
+    - cron: "13,33,53 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -29,7 +31,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   WASM_BINDGEN_VERSION: 0.2.130
-  LEAD_HOURS: 6
+  # How far ahead of real time the world is published: visitors keep watching even if
+  # scheduled runs are delayed this long.
+  LEAD_HOURS: 12
   BACKUP_RELEASE: world-backups
 
 jobs:
