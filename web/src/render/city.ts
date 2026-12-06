@@ -539,6 +539,11 @@ export class City {
     const basins = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0), lambert());
     const water = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x1a3a4a }));
     const lampHeads: THREE.Matrix4[] = [];
+    // Pavement life: café terraces and bus stops.
+    const tables = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), lambert());
+    const umbrellas = new Batch(new THREE.ConeGeometry(0.5, 1, 8).translate(0, 0.5, 0), lambert());
+    const shelters = new Batch(unitBox, lambert());
+    const terrace = ['cafe', 'restaurant', 'bar'].map(tagId).filter((x) => x >= 0);
     const parkTag = tagId('park');
     const farmTag = tagId('farm');
     const ordinaryTags = ['office'].map(tagId).filter((x) => x >= 0);
@@ -635,7 +640,21 @@ export class City {
             for (let k = 1; k <= n; k++) props.add(rx(k), top, rz(k), 0.42, 0.22, 0.32, 0xd3d6d8);
             props.add(rx(9), top, rz(9), 0.8, 0.45, 0.7, col.setHex(FLAT_ROOF).multiplyScalar(0.88).getHex());
           }
-        } else if (shopFront) {
+        }
+        // A terrace on the pavement in front of cafés, restaurants and bars.
+        if (d.tags.some((t) => terrace.includes(t))) {
+          const out = north ? -1 : 1;
+          const n = Math.max(2, Math.min(4, Math.floor(bw * FOOT / 1.1)));
+          for (let k = 0; k < n; k++) {
+            const tx = cx + (k - (n - 1) / 2) * 1.05;
+            const tz = fz + out * (0.55 + (k % 2) * 0.1);
+            tables.add(tx, 0, tz, 0.3, 0.24, 0.3, 0xf2f0ea);
+            poles.add(tx, 0, tz, 0.6, 0.62, 0.6, 0xe8e4dc);
+            umbrellas.add(tx, 0.55, tz, 0.75, 0.18, 0.75, awningColor(hash(b, ri, 23)));
+          }
+        }
+        // Low businesses (one storey or pitched roof) still get an awning.
+        if (shopFront && !(d.roof === 'Flat' && d.floors >= 2)) {
           awnings.add(cx, BASE_H + FLOOR_H * 0.9, fz, bw * 0.7, 0.05, 0.4, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.45);
         }
         col.setHex(facade);
@@ -658,6 +677,24 @@ export class City {
             const pw = bw * FOOT * 0.6, pd = bd * FOOT * 0.18;
             panels.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, height + 0.08, cz - bd * FOOT * 0.14), q, new THREE.Vector3(pw, 0.04, pd)));
             panels.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, height + 0.08, cz + bd * FOOT * 0.14), q, new THREE.Vector3(pw, 0.04, pd)));
+          }
+        }
+      }
+      // Bus stops along avenues, once the town has its electric buses.
+      if ((s.info.techs ?? []).includes('electric_buses')) {
+        for (let ty = 1; ty < h - 1; ty++) {
+          for (let tx = 1; tx < w - 1; tx++) {
+            if (s.tiles[ty * w + tx] !== 6) continue;
+            const av = (x: number, y: number) => s.tiles[y * w + x] === 2;
+            const alongX = av(tx, ty - 1) || av(tx, ty + 1);
+            const alongZ = !alongX && (av(tx - 1, ty) || av(tx + 1, ty));
+            if (!(alongX && tx % 11 === 5) && !(alongZ && ty % 11 === 5)) continue;
+            const sx = ox + tx + 0.5, sz = oz + ty + 0.5;
+            const rot = alongX ? 0 : Math.PI / 2;
+            const back = alongX ? (av(tx, ty - 1) ? 0.3 : -0.3) : av(tx - 1, ty) ? 0.3 : -0.3;
+            const [bx, bz] = alongX ? [sx, sz + back] : [sx + back, sz];
+            shelters.add(bx, 0.62, bz, 1.0, 0.05, 0.45, 0x4a7fb5, rot);
+            shelters.add(bx + (alongX ? 0 : back * 0.6), 0, bz + (alongX ? back * 0.6 : 0), alongX ? 1.0 : 0.04, 0.6, alongX ? 0.04 : 1.0, 0xcfe3ea);
           }
         }
       }
@@ -705,7 +742,7 @@ export class City {
     this.layer.add(solarPanels);
     const details = [plinths, cornices, awnings, props, tanks].map((x) => x.mesh(true));
     for (const im of details) this.layer.add(im);
-    for (const bt of [poles, benches, basins, water]) this.layer.add(bt.mesh(true));
+    for (const bt of [poles, benches, basins, water, tables, umbrellas, shelters]) this.layer.add(bt.mesh(true));
     this.layer.add(paths.mesh(false));
     // Lamp heads glow at night (see setNight).
     this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.lampMat, Math.max(1, lampHeads.length));
