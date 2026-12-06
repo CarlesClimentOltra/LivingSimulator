@@ -23,6 +23,18 @@ import {
 } from '../sim/protocol';
 import type { CityRegion, Content } from './city';
 import { BASE_H, FLOOR_H, FOOT } from './city';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/** Four dark wheels for a vehicle of half-width `w` and half-length `l`. */
+function wheels(w: number, l: number, r: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      parts.push(new THREE.BoxGeometry(0.07, r * 2, r * 2).translate(sx * w, r, sz * l));
+    }
+  }
+  return mergeGeometries(parts)!;
+}
 
 interface Route {
   pts: Float32Array; // world x, z pairs
@@ -75,11 +87,13 @@ export class People {
     this.legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 0.1).translate(0, 0.08, 0), new THREE.MeshLambertMaterial({ color: 0x37474f }), capacity);
     this.bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.2, 0.12).translate(0, 0.26, 0), mat, capacity);
     this.heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 0.14, 0.14).translate(0, 0.44, 0), mat.clone(), capacity);
-    this.cars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.2, 0.8).translate(0, 0.14, 0), mat.clone(), Math.ceil(capacity / 4));
-    this.cabins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.16, 0.42).translate(0, 0.31, -0.04), new THREE.MeshLambertMaterial({ color: 0xcfe8f5 }), Math.ceil(capacity / 4));
+    // Cars: a low body, a glass cabin set back from the bonnet, and four wheels.
+    this.cars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.16, 0.84).translate(0, 0.15, 0), mat.clone(), Math.ceil(capacity / 4));
+    this.cabins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.15, 0.4).translate(0, 0.3, -0.06), new THREE.MeshLambertMaterial({ color: 0xbcd9e8 }), Math.ceil(capacity / 4));
+    this.carWheels = new THREE.InstancedMesh(wheels(0.2, 0.27, 0.075), new THREE.MeshLambertMaterial({ color: 0x2b2b2e }), Math.ceil(capacity / 4));
     this.bodyOwner = new Int32Array(capacity);
     this.carOwner = new Int32Array(Math.ceil(capacity / 4));
-    for (const im of [this.legs, this.bodies, this.heads, this.cars, this.cabins]) {
+    for (const im of [this.legs, this.bodies, this.heads, this.cars, this.cabins, this.carWheels]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false;
       // Instances move every frame: use a huge bounding sphere so raycasting always tests them.
@@ -128,6 +142,8 @@ export class People {
     if (buses) this.buses.set(region, buses);
   }
   private buses = new Map<number, Uint32Array>();
+  private carWheels!: THREE.InstancedMesh;
+  private busWheels!: THREE.InstancedMesh;
   private busMesh!: THREE.InstancedMesh;
   private busWindows!: THREE.InstancedMesh;
 
@@ -144,9 +160,15 @@ export class People {
     }
     this.policeLights.setColorAt(0, new THREE.Color(0xffffff));
     // Electric buses: long green-and-white boxes with a band of windows.
-    this.busMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.36, 1.7).translate(0, 0.24, 0), new THREE.MeshLambertMaterial({ color: 0x43a047 }), 64);
-    this.busWindows = new THREE.InstancedMesh(new THREE.BoxGeometry(0.52, 0.12, 1.5).translate(0, 0.33, 0), new THREE.MeshLambertMaterial({ color: 0xe0f2f1 }), 64);
-    for (const im of [this.busMesh, this.busWindows]) {
+    this.busMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.4, 1.7).translate(0, 0.3, 0), new THREE.MeshLambertMaterial({ color: 0x43a047 }), 64);
+    // A band of windows along the sides and a large windscreen at the front.
+    this.busWindows = new THREE.InstancedMesh(
+      mergeGeometries([new THREE.BoxGeometry(0.52, 0.14, 1.4).translate(0, 0.4, -0.05), new THREE.BoxGeometry(0.44, 0.2, 0.04).translate(0, 0.38, 0.84)])!,
+      new THREE.MeshLambertMaterial({ color: 0xd8eef0 }),
+      64,
+    );
+    this.busWheels = new THREE.InstancedMesh(wheels(0.24, 0.55, 0.1), new THREE.MeshLambertMaterial({ color: 0x2b2b2e }), 64);
+    for (const im of [this.busMesh, this.busWindows, this.busWheels]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false;
       im.count = 0;
@@ -173,10 +195,11 @@ export class People {
         q.setFromAxisAngle(up, this.along(rt, f, 0.25, pos));
         m.compose(pos, q, one);
         this.busMesh.setMatrixAt(n, m);
+        this.busWheels.setMatrixAt(n, m);
         this.busWindows.setMatrixAt(n++, m);
       }
     }
-    for (const im of [this.busMesh, this.busWindows]) {
+    for (const im of [this.busMesh, this.busWindows, this.busWheels]) {
       im.count = n;
       im.instanceMatrix.needsUpdate = true;
     }
@@ -371,6 +394,7 @@ export class People {
           m.compose(pos, q, s.set(1, 1, 1));
           this.cars.setMatrixAt(ci, m);
           this.cabins.setMatrixAt(ci, m);
+          this.carWheels.setMatrixAt(ci, m);
           this.cars.setColorAt(ci, col.setHex(CARS[seed % CARS.length]));
           this.carOwner[ci++] = key;
           continue;
@@ -399,7 +423,7 @@ export class People {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
-    for (const im of [this.cars, this.cabins]) {
+    for (const im of [this.cars, this.cabins, this.carWheels]) {
       im.count = ci;
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
