@@ -279,6 +279,18 @@ export class People {
       fx = 0.5 + (fx - 0.5) * FOOT;
       fz = 0.5 + (fz - 0.5) * FOOT;
     }
+    const def = this.content.buildings[reg.buildings[o]];
+    if (outdoor && def.roof === 'None' && reg.outdoor[b] === 1 && !def.id.includes('farm') && !def.id.includes('allot')) {
+      // Parks and plazas have a fountain in the middle: stand around it, not in it.
+      const keep = (def.id === 'plaza' ? 1.75 : Math.min(w, d) * 0.14 * 1.25 + 0.35) / Math.min(w, d);
+      // Spread everyone over the ring between the fountain and the edge of the lot.
+      const dx = fx - 0.5, dz = fz - 0.5;
+      const r = Math.min(0.42, Math.hypot(dx, dz));
+      const a = r > 1e-6 ? Math.atan2(dz, dx) : hash(key, 7) * Math.PI * 2;
+      const rr = keep + 0.02 + (r / 0.42) * Math.max(0, 0.46 - keep - 0.02);
+      fx = 0.5 + Math.cos(a) * rr;
+      fz = 0.5 + Math.sin(a) * rr;
+    }
     const floor = outdoor ? 0 : Math.floor(hash(key, 3) * floors);
     out.set(reg.origin[0] + x + fx * w, (outdoor ? 0 : BASE_H + 0.035) + floor * FLOOR_H, reg.origin[1] + y + fz * d);
     return Math.floor(hash(key, 4) * 4) * (Math.PI / 2);

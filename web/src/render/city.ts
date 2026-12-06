@@ -99,6 +99,9 @@ function groundTexture(tiles: Uint8Array, w: number, h: number): THREE.DataTextu
               if (horiz && !vert && (isJunction(tx - 1, ty) || isJunction(tx + 1, ty)) && px % 2 === 0) [r, g, b] = [240, 240, 236];
               if (vert && !horiz && (isJunction(tx, ty - 1) || isJunction(tx, ty + 1)) && py % 2 === 0) [r, g, b] = [240, 240, 236];
             }
+            // Dashed white centre line on streets.
+            if (k === 1 && horiz && !vert && py === 2 && px < 2 && tx % 2 === 0) [r, g, b] = [236, 236, 230];
+            if (k === 1 && vert && !horiz && px === 2 && py < 2 && ty % 2 === 0) [r, g, b] = [236, 236, 230];
             // Dashed centre line on avenues and highways.
             if ((k === 2 || k === 3) && horiz && !vert && (py === 1 || py === 2) && px < 2 && tx % 2 === 0) [r, g, b] = [236, 220, 140];
             if ((k === 2 || k === 3) && vert && !horiz && (px === 1 || px === 2) && py < 2 && ty % 2 === 0) [r, g, b] = [236, 220, 140];
@@ -249,6 +252,13 @@ export class City {
   private layer = new THREE.Group();
   // Building sites.
   private siteData: Uint32Array[] = [];
+  private lamps!: THREE.InstancedMesh;
+  private lampMat = new THREE.MeshLambertMaterial({ color: 0xeeeeee, emissive: 0x000000 });
+  /** Street lamps light up at dusk. */
+  setNight(n: number) {
+    const k = Math.max(0, Math.min(1, (n - 0.35) * 3));
+    this.lampMat.emissive.setRGB(1.0 * k, 0.82 * k, 0.45 * k);
+  }
   /** Every town of the world (from the manifest); towns without static data are drawn as
    * simple silhouettes (impostors). */
   private meta: { id: number; origin: [number, number]; size: number; population: number }[] = [];
@@ -271,7 +281,7 @@ export class City {
   private scaffolds: THREE.InstancedMesh;
   private cranes: THREE.InstancedMesh;
 
-  constructor(private content: Content, night: { value: number }) {
+  constructor(readonly content: Content, night: { value: number }) {
     this.bodyMat = windowMaterial(night);
     this.group.add(this.layer);
     this.markers = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }), 256);
@@ -522,6 +532,15 @@ export class City {
     const props = new Batch(unitBox, lambert());
     const tanks = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0), lambert());
     const commercial = ['shop', 'restaurant', 'cafe', 'bar', 'gym', 'cinema', 'real_estate'].map(tagId).filter((x) => x >= 0);
+    // Street furniture and parks.
+    const poles = new Batch(new THREE.BoxGeometry(0.06, 1, 0.06).translate(0, 0.5, 0), lambert());
+    const benches = new Batch(unitBox, lambert());
+    const paths = new Batch(unitBox, lambert());
+    const basins = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0), lambert());
+    const water = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x1a3a4a }));
+    const lampHeads: THREE.Matrix4[] = [];
+    const parkTag = tagId('park');
+    const farmTag = tagId('farm');
     const ordinaryTags = ['office'].map(tagId).filter((x) => x >= 0);
     const trees: [number, number, number][] = [];
     const panels: THREE.Matrix4[] = [];
@@ -544,7 +563,33 @@ export class City {
         const [x, y, bw, bd] = [s.buildings[o + 1], s.buildings[o + 2], s.buildings[o + 3], s.buildings[o + 4]];
         if (d.tags.some((t) => outdoorTags.includes(t))) region.outdoor[b] = 1;
         if (siteTag >= 0 && d.tags.includes(siteTag)) region.outdoor[b] = 2;
-        if (d.roof === 'None') continue;
+        if (d.roof === 'None') {
+          // Parks and plazas: crossing paths, benches and, in the middle, a fountain.
+          if (parkTag >= 0 && d.tags.includes(parkTag) && !(farmTag >= 0 && d.tags.includes(farmTag))) {
+            const [lx, ly, lw, lh] = [s.buildings[o + 5], s.buildings[o + 6], s.buildings[o + 7], s.buildings[o + 8]];
+            const pcx = ox + lx + lw / 2, pcz = oz + ly + lh / 2;
+            const plaza = d.id === 'plaza';
+            const pathCol = 0xe6dccb;
+            if (!plaza) {
+              paths.add(pcx, 0.005, pcz, lw * 0.96, 0.01, 0.9, pathCol);
+              paths.add(pcx, 0.005, pcz, 0.9, 0.01, lh * 0.96, pathCol);
+              const diag = Math.hypot(lw, lh) * 0.46;
+              paths.add(pcx, 0.004, pcz, diag, 0.01, 0.7, pathCol, Math.atan2(lh, lw));
+              paths.add(pcx, 0.004, pcz, diag, 0.01, 0.7, pathCol, -Math.atan2(lh, lw));
+            }
+            const fr = plaza ? 1.2 : Math.min(lw, lh) * 0.14;
+            basins.add(pcx, 0, pcz, fr * 2.2, 0.22, fr * 2.2, 0xcfc6b8);
+            water.add(pcx, 0.02, pcz, fr * 1.9, 0.22, fr * 1.9, 0x7cc6e0);
+            basins.add(pcx, 0, pcz, 0.25, 0.6, 0.25, 0xcfc6b8);
+            // Benches around the fountain.
+            for (let k = 0; k < 4; k++) {
+              const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+              const rr = fr * 1.1 + 1.0;
+              benches.add(pcx + Math.cos(a) * rr, 0, pcz + Math.sin(a) * rr, 0.9, 0.18, 0.3, 0x8d6e63, -a + Math.PI / 2);
+            }
+          }
+          continue;
+        }
         const height = BASE_H + d.floors * FLOOR_H;
         const cx = ox + x + bw / 2;
         const cz = oz + y + bd / 2;
@@ -567,7 +612,7 @@ export class City {
           plinths.add(cx, 0, cz, bw * FOOT * 1.016, plinthH, bd * FOOT * 1.016, shopLike ? 0x55676c : col.clone().multiplyScalar(0.86).getHex());
           if (shopLike) {
             const w = bw * (0.55 + hash(b, ri, 22) * 0.3);
-            awnings.add(cx, BASE_H + FLOOR_H * 0.9, fz, w, 0.05, 0.42, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.45);
+            awnings.add(cx, BASE_H + FLOOR_H * 0.98, fz, w, 0.05, 0.55, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.35);
           }
           // Cornice and a parapet around the roof terrace.
           const light = col.clone().lerp(new THREE.Color(0xffffff), 0.45).getHex();
@@ -613,6 +658,21 @@ export class City {
           }
         }
       }
+      // Street lamps on the pavements, every few tiles along the street.
+      for (let ty = 1; ty < h - 1; ty++) {
+        for (let tx = 1; tx < w - 1; tx++) {
+          if (s.tiles[ty * w + tx] !== 6) continue;
+          const road = (x: number, y: number) => { const k = s.tiles[y * w + x]; return k === 1 || k === 2; };
+          const alongX = road(tx, ty - 1) || road(tx, ty + 1);
+          const alongZ = road(tx - 1, ty) || road(tx + 1, ty);
+          if (!(alongX && tx % 4 === 0) && !(alongZ && !alongX && ty % 4 === 0)) continue;
+          // Near the kerb side of the tile.
+          const kx = road(tx - 1, ty) ? 0.2 : road(tx + 1, ty) ? 0.8 : 0.5;
+          const kz = road(tx, ty - 1) ? 0.2 : road(tx, ty + 1) ? 0.8 : 0.5;
+          poles.add(ox + tx + kx, 0, oz + ty + kz, 1, 0.95, 1, 0x5f6670);
+          lampHeads.push(new THREE.Matrix4().compose(new THREE.Vector3(ox + tx + kx, 0.95, oz + ty + kz), q, new THREE.Vector3(0.16, 0.08, 0.16)));
+        }
+      }
       // Trees: parks, gardens and countryside.
       for (let ty = 0; ty < h; ty++) {
         for (let tx = 0; tx < w; tx++) {
@@ -642,6 +702,15 @@ export class City {
     this.layer.add(solarPanels);
     const details = [plinths, cornices, awnings, props, tanks].map((x) => x.mesh(true));
     for (const im of details) this.layer.add(im);
+    for (const bt of [poles, benches, basins, water]) this.layer.add(bt.mesh(true));
+    this.layer.add(paths.mesh(false));
+    // Lamp heads glow at night (see setNight).
+    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.lampMat, Math.max(1, lampHeads.length));
+    lampHeads.forEach((lm, k) => this.lamps.setMatrixAt(k, lm));
+    this.lamps.count = lampHeads.length;
+    this.lamps.instanceMatrix.needsUpdate = true;
+    this.lamps.computeBoundingSphere();
+    this.layer.add(this.lamps);
     for (const im of [this.bodies, roofsG, roofsF]) {
       im.castShadow = true;
       im.receiveShadow = true;

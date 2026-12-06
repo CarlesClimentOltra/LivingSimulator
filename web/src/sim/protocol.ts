@@ -59,6 +59,8 @@ export interface RegionStatic {
   roads: Uint32Array;
   /** Simulated in this browser (people, cards, stats) or only drawn from a static file. */
   live: boolean;
+  /** Names of shops, cafés, schools… (building, name), for labels; simulated towns only. */
+  names?: [number, string][];
 }
 
 export interface RegionDynamic {

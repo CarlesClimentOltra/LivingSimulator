@@ -147,3 +147,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1a33; }
 .tech.known .tech-icon { color: #81c784; }
 .tech.researching .tech-icon { color: #ffd54f; }
 .tech.locked { opacity: 0.55; }
+
+/* Names of places when zoomed in */
+#places { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+#places.hidden { display: none; }
+.place-label {
+  position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 999px;
+  background: rgba(24, 26, 32, 0.86); color: #fff; font-size: 12px; font-weight: 600;
+  white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}

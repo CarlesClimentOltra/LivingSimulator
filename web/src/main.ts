@@ -262,6 +262,55 @@ function buildLabels() {
   });
 }
 
+// ---------------------------------------------------------------- place names
+
+/** Labels with the names of shops, cafés, schools… near the camera when zoomed in. */
+const placeEls = new Map<string, HTMLElement>();
+const placeV = new THREE.Vector3();
+function updatePlaces() {
+  const show = stage.camera.zoom > 2;
+  $('places').classList.toggle('hidden', !show);
+  if (!show) return;
+  const rect = stage.renderer.domElement.getBoundingClientRect();
+  const radius = 75 / stage.camera.zoom;
+  const seen = new Set<string>();
+  const shown: [number, number, number][] = [];
+  for (const s of statics) {
+    if (!s.names) continue;
+    const [ox, oz] = s.info.origin;
+    for (const [b, name] of s.names) {
+      const o = b * 9;
+      const x = ox + s.buildings[o + 1] + s.buildings[o + 3] / 2;
+      const z = oz + s.buildings[o + 2] + s.buildings[o + 4] / 2;
+      if (Math.abs(x - stage.target.x) > radius || Math.abs(z - stage.target.z) > radius) continue;
+      const def = city.content.buildings[s.buildings[o]];
+      placeV.set(x, (def.roof === 'None' ? 0.6 : 0.15 + def.floors * 0.36) + 0.6, z).project(stage.camera);
+      const sx = ((placeV.x + 1) / 2) * rect.width;
+      const sy = ((1 - placeV.y) / 2) * rect.height;
+      if (Math.abs(placeV.x) > 1 || Math.abs(placeV.y) > 1) continue;
+      const w = name.length * 7 + 20;
+      if (shown.some(([px, py, pw]) => Math.abs(px - sx) < (pw + w) / 2 && Math.abs(py - sy) < 24)) continue;
+      shown.push([sx, sy, w]);
+      const key = `${s.info.id}/${b}`;
+      seen.add(key);
+      let el = placeEls.get(key);
+      if (!el) {
+        el = h('div', { class: 'place-label' }, name);
+        $('places').append(el);
+        placeEls.set(key, el);
+      }
+      el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+      if (shown.length > 40) break;
+    }
+  }
+  for (const [k, el] of placeEls) {
+    if (!seen.has(k)) {
+      el.remove();
+      placeEls.delete(k);
+    }
+  }
+}
+
 // Tell the worker where the camera looks, so it downloads the towns nearby in detail.
 let lastView = { x: NaN, z: NaN, zoom: NaN, at: 0 };
 function sendView(now: number) {
@@ -410,6 +459,8 @@ function frame() {
     marker.visible = false;
   }
   updateLabels();
+  updatePlaces();
+  city.setNight(stage.night.value);
   sendView(now);
   $('time').textContent = formatClock(t);
   $('date').textContent = formatDate(t) + (catchingUp ? ' · catching up…' : '');
