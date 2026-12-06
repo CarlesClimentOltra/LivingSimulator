@@ -313,7 +313,7 @@ With a cron that can be hours late, single-region simulation does not work.
 
 **Proposed solution.** Nothing in the simulation depends on the real world, so the
 runner can compute the future. Each run continues from the **frontier** (the furthest
-tick computed so far) up to `now + LEAD`, with `LEAD = 12 real hours` (= 12 simulated days; it was 6 until scheduled runs turned out to be delayed for hours at a time),
+tick computed so far) up to `now + LEAD`, with `LEAD = 24 real hours` (= 24 simulated days; it was 6 until scheduled runs turned out to run only every 7–9 hours and Pages deployments to fail for a while),
 and publishes:
 
 * **checkpoints** of every region every 3 real hours (= 3 simulated days,
@@ -326,10 +326,10 @@ simulated days** (about a second for a city in WASM), using the logged messages.
 
 Consequences:
 
-* The cron can be up to ~12 hours late (or fail several times) with *zero* visible effect.
+* The cron can be up to ~24 hours late (or fail several times) with *zero* visible effect.
   The steady-state compute is the same as without lead: every run simulates ~20 min of
-  real time worth of ticks; it is just shifted 12 h into the future.
-* If the frontier is ever reached (runner down > 12 h), the browser keeps going by
+  real time worth of ticks; it is just shifted 24 h into the future.
+* If the frontier is ever reached (runner down > 24 h), the browser keeps going by
   simulating the region *closure* it needs (for the MVP with 1–2 regions that is simply
   "all regions"); past a configurable cost it shows a "the world is catching up" notice.
 * **The future is public**: someone reading the raw files could know what happens in the
@@ -701,7 +701,7 @@ changing code.
 
 ## 15. Open questions
 
-1. ⚠ **Runner runs ahead** (`LEAD = 12 h`) and the consequence that the near future is
+1. ⚠ **Runner runs ahead** (`LEAD = 24 h`) and the consequence that the near future is
    public (§5.3). Alternative: no lead, and clients simulate the neighbour closure.
 2. ⚠ **Inter-region latency of one window** (1 sim hour) between emitting and delivering a
    message (§5.1). Intercity trips are not affected (arrival is computed analytically), but
