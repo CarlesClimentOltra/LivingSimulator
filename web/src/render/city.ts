@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { BUILDING_STRIDE, INCIDENT_STRIDE, SITE_STRIDE, type RegionStatic } from '../sim/protocol';
 import { awningColor, Batch, FLAT_ROOF, facadeColor, roofColor, treeColor } from './style';
 
-export const FLOOR_H = 0.42;
+export const FLOOR_H = 0.36;
+/** Share of its plot a building covers on screen: the gap around blocks leaves room for
+ * wide pavements, so streets and the people on them stay visible. */
+export const FOOT = 0.8;
 export const BASE_H = 0.15;
 
 export interface BuildingDef {
@@ -74,6 +77,8 @@ function groundTexture(tiles: Uint8Array, w: number, h: number): THREE.DataTextu
       const k = tiles[ty * w + tx];
       const base = TILE_COLORS[k] ?? TILE_COLORS[0];
       const v = k === 0 || k === 7 ? (hash(tx, ty) - 0.5) * 14 : k === 4 ? (hash(tx, ty, 3) - 0.5) * 8 : 0;
+      // Lots along a street get a pavement (buildings stand back from it).
+      const pavement = k === 6 && (isRoad(at(tx - 1, ty)) || isRoad(at(tx + 1, ty)) || isRoad(at(tx, ty - 1)) || isRoad(at(tx, ty + 1)));
       const road = isRoad(k);
       const horiz = road && isRoad(at(tx - 1, ty)) && isRoad(at(tx + 1, ty));
       const vert = road && isRoad(at(tx, ty - 1)) && isRoad(at(tx, ty + 1));
@@ -97,6 +102,8 @@ function groundTexture(tiles: Uint8Array, w: number, h: number): THREE.DataTextu
             // Dashed centre line on avenues and highways.
             if ((k === 2 || k === 3) && horiz && !vert && (py === 1 || py === 2) && px < 2 && tx % 2 === 0) [r, g, b] = [236, 220, 140];
             if ((k === 2 || k === 3) && vert && !horiz && (px === 1 || px === 2) && py < 2 && ty % 2 === 0) [r, g, b] = [236, 220, 140];
+          } else if (pavement) {
+            [r, g, b] = (px + py * 3) % 7 === 0 ? [214, 206, 192] : [226, 219, 206];
           } else if (k === 8) {
             if (py % 2 === 0) [r, g, b] = [196, 168, 98];
           } else if (k === 10 || k === 11) {
@@ -434,7 +441,7 @@ export class City {
           h = full;
           col.setHex(0xbdb5a6).lerp(new THREE.Color(d.color), Math.min(1, local * 1.4));
         }
-        m.compose(v.set(cx, 0, cz), q, sc.set(bw * 0.94, h, bd * 0.94));
+        m.compose(v.set(cx, 0, cz), q, sc.set(bw * FOOT, h, bd * FOOT));
         this.siteBodies.setMatrixAt(bi, m);
         this.siteBodies.setColorAt(bi, col);
         this.siteOwner[bi++] = (ri << 20) | b;
@@ -445,11 +452,11 @@ export class City {
         if (phase === 3 && local > 0.5) {
           col.setHex(d.roof_color);
           if (d.roof === 'Gabled') {
-            m.compose(v.set(cx, full, cz), q, sc.set(bw * 1.02, Math.min(bw, bd) * 0.45, bd * 1.02));
+            m.compose(v.set(cx, full, cz), q, sc.set(bw * FOOT * 1.085, Math.min(bw, bd) * 0.45, bd * FOOT * 1.085));
             this.siteRoofsG.setMatrixAt(gi, m);
             this.siteRoofsG.setColorAt(gi++, col);
           } else {
-            m.compose(v.set(cx, full, cz), q, sc.set(bw * 0.97, 0.08, bd * 0.97));
+            m.compose(v.set(cx, full, cz), q, sc.set(bw * FOOT * 1.03, 0.08, bd * FOOT * 1.03));
             this.siteRoofsF.setMatrixAt(fi, m);
             this.siteRoofsF.setColorAt(fi++, col);
           }
@@ -541,7 +548,7 @@ export class City {
         const height = BASE_H + d.floors * FLOOR_H;
         const cx = ox + x + bw / 2;
         const cz = oz + y + bd / 2;
-        m.compose(new THREE.Vector3(cx, 0, cz), q, new THREE.Vector3(bw * 0.94, height, bd * 0.94));
+        m.compose(new THREE.Vector3(cx, 0, cz), q, new THREE.Vector3(bw * FOOT, height, bd * FOOT));
         this.bodies.setMatrixAt(bi, m);
         const shopFront = d.tags.some((t) => commercial.includes(t));
         const ordinary = d.roof === 'Flat' && (d.dwellings > 0 || d.tags.some((t) => ordinaryTags.includes(t)));
@@ -551,21 +558,21 @@ export class City {
         // Which side faces the street (the lot's frontage): north if the building sits at
         // the top of its lot.
         const north = y === s.buildings[o + 6];
-        const fz = north ? cz - (bd * 0.94) / 2 : cz + (bd * 0.94) / 2;
+        const fz = north ? cz - (bd * FOOT) / 2 : cz + (bd * FOOT) / 2;
         if (d.roof === 'Flat' && d.floors >= 2) {
           // Ground floor: shop windows for businesses, a stone plinth for homes.
           const plinthH = BASE_H + FLOOR_H * 0.95;
           const big = d.floors >= 3 && d.dwellings > 0 && hash(b, ri, 21) < 0.45;
           const shopLike = shopFront || big;
-          plinths.add(cx, 0, cz, bw * 0.955, plinthH, bd * 0.955, shopLike ? 0x55676c : col.clone().multiplyScalar(0.86).getHex());
+          plinths.add(cx, 0, cz, bw * FOOT * 1.016, plinthH, bd * FOOT * 1.016, shopLike ? 0x55676c : col.clone().multiplyScalar(0.86).getHex());
           if (shopLike) {
             const w = bw * (0.55 + hash(b, ri, 22) * 0.3);
             awnings.add(cx, BASE_H + FLOOR_H * 0.9, fz, w, 0.05, 0.42, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.45);
           }
           // Cornice and a parapet around the roof terrace.
           const light = col.clone().lerp(new THREE.Color(0xffffff), 0.45).getHex();
-          cornices.add(cx, height - 0.04, cz, bw * 0.975, 0.1, bd * 0.975, light);
-          const [pw, pd, t, ph] = [bw * 0.975, bd * 0.975, 0.14, 0.2];
+          cornices.add(cx, height - 0.04, cz, bw * FOOT * 1.037, 0.1, bd * FOOT * 1.037, light);
+          const [pw, pd, t, ph] = [bw * FOOT * 1.037, bd * FOOT * 1.037, 0.14, 0.2];
           cornices.add(cx, height, cz - pd / 2 + t / 2, pw, ph, t, light);
           cornices.add(cx, height, cz + pd / 2 - t / 2, pw, ph, t, light);
           cornices.add(cx - pw / 2 + t / 2, height, cz, t, ph, pd, light);
@@ -594,11 +601,11 @@ export class City {
         if (d.roof === 'Gabled') roofColor(d.roof_color, col);
         else col.setHex(FLAT_ROOF).offsetHSL(0, 0, (hash(b, ri, 11) - 0.5) * 0.05);
         if (d.roof === 'Gabled') {
-          m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * 1.02, Math.min(bw, bd) * 0.45, bd * 1.02));
+          m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * FOOT * 1.085, Math.min(bw, bd) * 0.45, bd * FOOT * 1.085));
           roofsG.setMatrixAt(gi, m);
           roofsG.setColorAt(gi++, col);
         } else {
-          m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * 0.97, 0.08, bd * 0.97));
+          m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * FOOT * 1.03, 0.08, bd * FOOT * 1.03));
           roofsF.setMatrixAt(fi, m);
           roofsF.setColorAt(fi++, col);
           if (solar && hash(b, ri, 31) < 0.6) {
@@ -897,7 +904,7 @@ export class City {
         if (Math.abs(cx - centre.x) > radius || Math.abs(cz - centre.z) > radius) continue;
         for (let f = 0; f < def.floors && n < cap; f++) {
           pos.set(cx, BASE_H + f * FLOOR_H, cz);
-          m.compose(pos, q, scale.set(bw * 0.92, 0.035, bd * 0.92));
+          m.compose(pos, q, scale.set(bw * FOOT * 0.98, 0.035, bd * FOOT * 0.98));
           this.slabs.setMatrixAt(n++, m);
         }
       }

@@ -22,7 +22,7 @@ import {
   routeKey,
 } from '../sim/protocol';
 import type { CityRegion, Content } from './city';
-import { BASE_H, FLOOR_H } from './city';
+import { BASE_H, FLOOR_H, FOOT } from './city';
 
 interface Route {
   pts: Float32Array; // world x, z pairs
@@ -273,6 +273,11 @@ export class People {
       // Family members close together inside their flat.
       fx = Math.min(0.9, Math.max(0.1, fx + (hash(id, 5) - 0.5) * 0.25));
       fz = Math.min(0.9, Math.max(0.1, fz + (hash(id, 6) - 0.5) * 0.25));
+    }
+    if (!outdoor) {
+      // Inside the walls as drawn (buildings cover FOOT of their plot).
+      fx = 0.5 + (fx - 0.5) * FOOT;
+      fz = 0.5 + (fz - 0.5) * FOOT;
     }
     const floor = outdoor ? 0 : Math.floor(hash(key, 3) * floors);
     out.set(reg.origin[0] + x + fx * w, (outdoor ? 0 : BASE_H + 0.035) + floor * FLOOR_H, reg.origin[1] + y + fz * d);

@@ -12,7 +12,8 @@ export class Stage {
   readonly hemi = new THREE.HemisphereLight(0xdfefff, 0x6b8f4e, 1.2);
   /** World units visible vertically at zoom 1. */
   private readonly viewSize = 60;
-  private readonly offset = new THREE.Vector3(1, 1.15, 1).normalize().multiplyScalar(3000);
+  // A fairly steep view (about 52°) so streets between blocks stay visible.
+  private readonly offset = new THREE.Vector3(1, 1.8, 1).normalize().multiplyScalar(3000);
   private readonly daySky = new THREE.Color(0xbfe3ef);
   private readonly duskSky = new THREE.Color(0xf2a37b);
   private readonly nightSky = new THREE.Color(0x0e1a33);
