@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { BUILDING_STRIDE, INCIDENT_STRIDE, SITE_STRIDE, type RegionStatic } from '../sim/protocol';
+import { awningColor, Batch, FLAT_ROOF, facadeColor, roofColor, treeColor } from './style';
 
 export const FLOOR_H = 0.42;
 export const BASE_H = 0.15;
@@ -45,16 +46,16 @@ function hash(x: number, y: number, s = 0): number {
 }
 
 const TILE_COLORS: Record<number, [number, number, number]> = {
-  0: [140, 207, 106], // grass
-  1: [96, 103, 117], // street
-  2: [84, 90, 104], // avenue
-  3: [70, 76, 90], // highway
-  4: [86, 182, 226], // water
-  5: [150, 132, 112], // bridge
-  6: [166, 214, 136], // lot / garden
-  7: [112, 190, 80], // park
-  8: [214, 190, 118], // field
-  9: [216, 207, 192], // plaza
+  0: [158, 208, 124], // grass
+  1: [132, 137, 146], // street
+  2: [122, 127, 137], // avenue
+  3: [96, 101, 112], // highway
+  4: [120, 196, 226], // water
+  5: [170, 152, 132], // bridge
+  6: [182, 216, 152], // lot / garden
+  7: [134, 198, 104], // park
+  8: [222, 202, 138], // field
+  9: [226, 218, 204], // plaza
   10: [158, 126, 88], // road works (dirt)
   11: [178, 152, 114], // building site
 };
@@ -86,7 +87,13 @@ function groundTexture(tiles: Uint8Array, w: number, h: number): THREE.DataTextu
               (px === PX - 1 && !isRoad(at(tx + 1, ty))) ||
               (py === 0 && !isRoad(at(tx, ty - 1))) ||
               (py === PX - 1 && !isRoad(at(tx, ty + 1)));
-            if (edge && k !== 3) [r, g, b] = [201, 195, 184];
+            if (edge && k !== 3) [r, g, b] = [226, 219, 206];
+            // Zebra crossings on the street tiles next to a junction.
+            const isJunction = (x: number, y: number) => isRoad(at(x, y)) && isRoad(at(x - 1, y)) && isRoad(at(x + 1, y)) && isRoad(at(x, y - 1)) && isRoad(at(x, y + 1));
+            if (!edge && k !== 3) {
+              if (horiz && !vert && (isJunction(tx - 1, ty) || isJunction(tx + 1, ty)) && px % 2 === 0) [r, g, b] = [240, 240, 236];
+              if (vert && !horiz && (isJunction(tx, ty - 1) || isJunction(tx, ty + 1)) && py % 2 === 0) [r, g, b] = [240, 240, 236];
+            }
             // Dashed centre line on avenues and highways.
             if ((k === 2 || k === 3) && horiz && !vert && (py === 1 || py === 2) && px < 2 && tx % 2 === 0) [r, g, b] = [236, 220, 140];
             if ((k === 2 || k === 3) && vert && !horiz && (px === 1 || px === 2) && py < 2 && ty % 2 === 0) [r, g, b] = [236, 220, 140];
@@ -193,14 +200,19 @@ function windowMaterial(night: { value: number }): THREE.MeshLambertMaterial {
       .replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
+         // Cheap ambient occlusion: walls darken a little towards the ground.
+         if (vWNormal.y < 0.5) gl_FragColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 1.6, vWPos.y));
          if (vWNormal.y < 0.5 && vWPos.y > ${BASE_H.toFixed(2)} + 0.05) {
            float along = abs(vWNormal.x) > 0.5 ? vWPos.z : vWPos.x;
            float fy = fract((vWPos.y - ${BASE_H.toFixed(2)}) / ${FLOOR_H.toFixed(2)});
-           float fx = fract(along * 1.25);
-           float win = step(0.3, fy) * step(fy, 0.78) * step(0.22, fx) * step(fx, 0.78);
-           vec2 cell = vec2(floor(along * 1.25), floor((vWPos.y - ${BASE_H.toFixed(2)}) / ${FLOOR_H.toFixed(2)}));
+           float fx = fract(along * 0.85);
+           float win = step(0.28, fy) * step(fy, 0.8) * step(0.25, fx) * step(fx, 0.75);
+           // Window frames: a lighter border around the glass.
+           float frame = step(0.22, fy) * step(fy, 0.86) * step(0.19, fx) * step(fx, 0.81) * (1.0 - win);
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.97, 0.96, 0.93), frame * 0.55 * (1.0 - uNight));
+           vec2 cell = vec2(floor(along * 0.85), floor((vWPos.y - ${BASE_H.toFixed(2)}) / ${FLOOR_H.toFixed(2)}));
            float on = step(h21(cell + vSeed * 0.123), vLit) * uNight;
-           vec3 glass = mix(vec3(0.42, 0.58, 0.7), vec3(0.08, 0.1, 0.16), uNight);
+           vec3 glass = mix(vec3(0.5, 0.62, 0.7), vec3(0.08, 0.1, 0.16), uNight);
            vec3 lit = vec3(1.0, 0.82, 0.45) * (0.85 + 0.3 * h21(cell * 1.7 + vSeed));
            vec3 c = mix(glass, lit, on);
            gl_FragColor.rgb = mix(gl_FragColor.rgb, c, win * 0.9);
@@ -494,6 +506,16 @@ export class City {
     const q = new THREE.Quaternion();
     const col = new THREE.Color();
     let bi = 0, gi = 0, fi = 0;
+    // Details (see style.ts): plinths and shop fronts, cornices, awnings, rooftop props.
+    const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const lambert = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const plinths = new Batch(unitBox, lambert());
+    const cornices = new Batch(unitBox, lambert());
+    const awnings = new Batch(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), lambert());
+    const props = new Batch(unitBox, lambert());
+    const tanks = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0), lambert());
+    const commercial = ['shop', 'restaurant', 'cafe', 'bar', 'gym', 'cinema', 'real_estate'].map(tagId).filter((x) => x >= 0);
+    const ordinaryTags = ['office'].map(tagId).filter((x) => x >= 0);
     const trees: [number, number, number][] = [];
     const panels: THREE.Matrix4[] = [];
 
@@ -505,6 +527,7 @@ export class City {
       // Ground.
       const ground = new THREE.Mesh(groundQuad(w, h), new THREE.MeshLambertMaterial({ map: groundTexture(s.tiles, w, h) }));
       ground.position.set(ox, 0, oz);
+      ground.receiveShadow = true;
       this.layer.add(ground);
       const n = s.buildings.length / BUILDING_STRIDE;
       const region: CityRegion = { id: s.info.id, origin, width: w, height: h, buildings: s.buildings, bodyIndex: new Int32Array(n).fill(-1), outdoor: new Uint8Array(n) };
@@ -520,13 +543,56 @@ export class City {
         const cz = oz + y + bd / 2;
         m.compose(new THREE.Vector3(cx, 0, cz), q, new THREE.Vector3(bw * 0.94, height, bd * 0.94));
         this.bodies.setMatrixAt(bi, m);
-        col.setHex(d.color).offsetHSL(0, 0, (hash(b, ri, 9) - 0.5) * 0.06);
+        const shopFront = d.tags.some((t) => commercial.includes(t));
+        const ordinary = d.roof === 'Flat' && (d.dwellings > 0 || d.tags.some((t) => ordinaryTags.includes(t)));
+        facadeColor(d.color, hash(b, ri, 9), ordinary, col);
         this.bodies.setColorAt(bi, col);
+        const facade = col.getHex();
+        // Which side faces the street (the lot's frontage): north if the building sits at
+        // the top of its lot.
+        const north = y === s.buildings[o + 6];
+        const fz = north ? cz - (bd * 0.94) / 2 : cz + (bd * 0.94) / 2;
+        if (d.roof === 'Flat' && d.floors >= 2) {
+          // Ground floor: shop windows for businesses, a stone plinth for homes.
+          const plinthH = BASE_H + FLOOR_H * 0.95;
+          const big = d.floors >= 3 && d.dwellings > 0 && hash(b, ri, 21) < 0.45;
+          const shopLike = shopFront || big;
+          plinths.add(cx, 0, cz, bw * 0.955, plinthH, bd * 0.955, shopLike ? 0x55676c : col.clone().multiplyScalar(0.86).getHex());
+          if (shopLike) {
+            const w = bw * (0.55 + hash(b, ri, 22) * 0.3);
+            awnings.add(cx, BASE_H + FLOOR_H * 0.9, fz, w, 0.05, 0.42, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.45);
+          }
+          // Cornice and a parapet around the roof terrace.
+          const light = col.clone().lerp(new THREE.Color(0xffffff), 0.45).getHex();
+          cornices.add(cx, height - 0.04, cz, bw * 0.975, 0.1, bd * 0.975, light);
+          const [pw, pd, t, ph] = [bw * 0.975, bd * 0.975, 0.14, 0.2];
+          cornices.add(cx, height, cz - pd / 2 + t / 2, pw, ph, t, light);
+          cornices.add(cx, height, cz + pd / 2 - t / 2, pw, ph, t, light);
+          cornices.add(cx - pw / 2 + t / 2, height, cz, t, ph, pd, light);
+          cornices.add(cx + pw / 2 - t / 2, height, cz, t, ph, pd, light);
+          // Rooftop: a water tank, machines and the stair hut on taller blocks.
+          if (d.floors >= 3) {
+            const top = height + 0.06;
+            const rx = (k: number) => cx + (hash(b, ri, 40 + k) - 0.5) * bw * 0.55;
+            const rz = (k: number) => cz + (hash(b, ri, 50 + k) - 0.5) * bd * 0.55;
+            if (hash(b, ri, 30) < 0.6) {
+              tanks.add(rx(0), top + 0.25, rz(0), 0.7, 0.6, 0.7, 0x9c8f84);
+              props.add(rx(0), top, rz(0), 0.5, 0.25, 0.5, 0x6f6660);
+            }
+            const n = 1 + Math.floor(hash(b, ri, 31) * 3);
+            for (let k = 1; k <= n; k++) props.add(rx(k), top, rz(k), 0.42, 0.22, 0.32, 0xd3d6d8);
+            props.add(rx(9), top, rz(9), 0.8, 0.45, 0.7, col.setHex(FLAT_ROOF).multiplyScalar(0.88).getHex());
+          }
+        } else if (shopFront) {
+          awnings.add(cx, BASE_H + FLOOR_H * 0.9, fz, bw * 0.7, 0.05, 0.4, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.45);
+        }
+        col.setHex(facade);
         this.bodyOwner[bi] = (ri << 20) | b;
         const jobs = d.jobs.reduce((a, j) => a + j.count, 0);
         this.expected[bi] = Math.max(1, d.dwellings * 1.6 + jobs * 0.5);
         region.bodyIndex[b] = bi++;
-        col.setHex(d.roof_color);
+        if (d.roof === 'Gabled') roofColor(d.roof_color, col);
+        else col.setHex(FLAT_ROOF).offsetHSL(0, 0, (hash(b, ri, 11) - 0.5) * 0.05);
         if (d.roof === 'Gabled') {
           m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * 1.02, Math.min(bw, bd) * 0.45, bd * 1.02));
           roofsG.setMatrixAt(gi, m);
@@ -567,7 +633,14 @@ export class City {
     solarPanels.instanceMatrix.needsUpdate = true;
     solarPanels.computeBoundingSphere();
     this.layer.add(solarPanels);
-    this.roofs = [roofsG, roofsF, solarPanels];
+    const details = [plinths, cornices, awnings, props, tanks].map((x) => x.mesh(true));
+    for (const im of details) this.layer.add(im);
+    for (const im of [this.bodies, roofsG, roofsF]) {
+      im.castShadow = true;
+      im.receiveShadow = true;
+    }
+    // Rooftop props hide with the roofs in the cutaway view.
+    this.roofs = [roofsG, roofsF, solarPanels, details[3], details[4]];
     this.statics = statics;
     this.slabs = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -621,7 +694,7 @@ export class City {
   }
 
   private addTrees(trees: [number, number, number][]) {
-    const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(0.42, 1.0, 6).translate(0, 0.85, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), trees.length);
+    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.9, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), trees.length);
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.4, 0.12).translate(0, 0.2, 0), new THREE.MeshLambertMaterial({ color: 0x7a5236 }), trees.length);
     const m = new THREE.Matrix4();
     const col = new THREE.Color();
@@ -631,10 +704,11 @@ export class City {
       m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
       crowns.setMatrixAt(i, m);
       trunks.setMatrixAt(i, m);
-      col.setHSL(0.27 + r * 0.08, 0.5, 0.32 + r * 0.12);
+      treeColor(r, col);
       crowns.setColorAt(i, col);
     });
     for (const im of [crowns, trunks]) {
+      im.castShadow = true;
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere();
       this.layer.add(im);

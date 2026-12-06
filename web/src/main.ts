@@ -123,6 +123,13 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
   stage.scene.add(people.group);
   stage.scene.add(marker);
   focusRegion(m.regions.some((r) => r.id === hashTown) ? hashTown : m.regions[0].id);
+  // "#view=x,z,zoom" puts the camera somewhere exact (screenshots, links to a place).
+  const view = new URLSearchParams(location.hash.slice(1)).get('view')?.split(',').map(Number);
+  if (view && view.length === 3 && view.every(Number.isFinite)) {
+    stage.lookAt(view[0], view[1]);
+    stage.camera.zoom = view[2];
+    stage.camera.updateProjectionMatrix();
+  }
   buildRegionButtons();
   buildLabels();
   $('loading').classList.add('hidden');
@@ -139,7 +146,7 @@ function focusRegion(id: number) {
   activeId = id;
   // Towns not simulated here start being simulated when the visitor goes there.
   if (!staticOf(id)?.live) worker.postMessage({ type: 'focus', region: id } satisfies ToWorker);
-  history.replaceState(null, '', id ? `#town=${id}` : location.pathname + location.search);
+  if (!location.hash.includes('view=')) history.replaceState(null, '', id ? `#town=${id}` : location.pathname + location.search);
   stage.lookAt(r.origin[0] + r.size / 2, r.origin[1] + r.size / 2);
   following = false;
   document.querySelectorAll<HTMLElement>('#regions [data-town]').forEach((b) => b.classList.toggle('active', Number(b.dataset.town) === id));
