@@ -15,6 +15,7 @@ import {
   BUILDING_STRIDE,
   F_ALIVE,
   F_CAR,
+  F_FEMALE,
   NONE,
   R_AWAY,
   R_NONE,
@@ -35,6 +36,45 @@ function wheels(w: number, l: number, r: number): THREE.BufferGeometry {
   }
   return mergeGeometries(parts)!;
 }
+
+/** Several boxes merged into one geometry. */
+function boxes(parts: [number, number, number, number, number, number][]): THREE.BufferGeometry {
+  return mergeGeometries(parts.map(([w, h, d, x, y, z]) => new THREE.BoxGeometry(w, h, d).translate(x, y, z)))!;
+}
+
+// Figures: the head is 0.15 × 0.14 × 0.14 centred at y = 0.44, facing +z.
+/** Hair styles: short, long (to the shoulders), ponytail. */
+const HAIR_SHORT = boxes([
+  [0.165, 0.05, 0.155, 0, 0.525, 0],
+  [0.165, 0.09, 0.03, 0, 0.475, -0.075],
+  [0.02, 0.06, 0.1, 0.08, 0.49, -0.02],
+  [0.02, 0.06, 0.1, -0.08, 0.49, -0.02],
+]);
+const HAIR_LONG = boxes([
+  [0.165, 0.05, 0.155, 0, 0.525, 0],
+  [0.17, 0.21, 0.035, 0, 0.425, -0.078],
+  [0.022, 0.15, 0.11, 0.083, 0.45, -0.02],
+  [0.022, 0.15, 0.11, -0.083, 0.45, -0.02],
+]);
+const HAIR_TAIL = boxes([
+  [0.165, 0.05, 0.155, 0, 0.525, 0],
+  [0.165, 0.09, 0.03, 0, 0.475, -0.075],
+  [0.05, 0.13, 0.045, 0, 0.43, -0.105],
+]);
+const EYES = boxes([
+  [0.026, 0.03, 0.012, 0.035, 0.452, 0.071],
+  [0.026, 0.03, 0.012, -0.035, 0.452, 0.071],
+]);
+const ARMS = boxes([
+  [0.045, 0.17, 0.07, 0.123, 0.265, 0],
+  [0.045, 0.17, 0.07, -0.123, 0.265, 0],
+]);
+const SHOES = boxes([
+  [0.07, 0.035, 0.125, 0.043, 0.018, 0.012],
+  [0.07, 0.035, 0.125, -0.043, 0.018, 0.012],
+]);
+const HAIR_COLOURS = [0x2b1d14, 0x2b1d14, 0x4a2f1b, 0x4a2f1b, 0x7b4a24, 0xd8b36a, 0xc99a52, 0xa0461d];
+const PANTS = [0x2f4a6d, 0x37474f, 0x263238, 0x8d7b65, 0x4e5b6e, 0x5d4037];
 
 interface Route {
   pts: Float32Array; // world x, z pairs
@@ -61,6 +101,11 @@ export class People {
   private routes = new Map<string, Route>();
   private dyn = new Map<number, Uint32Array>();
   private legs: THREE.InstancedMesh;
+  // Faces and hair (from medium distance), arms and shoes (close up).
+  private hair: THREE.InstancedMesh[] = [];
+  private eyes!: THREE.InstancedMesh;
+  private arms!: THREE.InstancedMesh;
+  private shoes!: THREE.InstancedMesh;
   private bodies: THREE.InstancedMesh;
   private heads: THREE.InstancedMesh;
   private cars: THREE.InstancedMesh;
@@ -84,9 +129,19 @@ export class People {
     this.capacity = capacity;
     this.kindOf = content.activities.map((a) => a.kind);
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    this.legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 0.1).translate(0, 0.08, 0), new THREE.MeshLambertMaterial({ color: 0x37474f }), capacity);
+    this.legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 0.1).translate(0, 0.08, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), capacity);
     this.bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.2, 0.12).translate(0, 0.26, 0), mat, capacity);
     this.heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 0.14, 0.14).translate(0, 0.44, 0), mat.clone(), capacity);
+    this.hair = [HAIR_SHORT, HAIR_LONG, HAIR_TAIL].map((g) => new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff }), capacity));
+    this.eyes = new THREE.InstancedMesh(EYES, new THREE.MeshBasicMaterial({ color: 0x1f1f24 }), capacity);
+    this.arms = new THREE.InstancedMesh(ARMS, new THREE.MeshLambertMaterial({ color: 0xffffff }), capacity);
+    this.shoes = new THREE.InstancedMesh(SHOES, new THREE.MeshLambertMaterial({ color: 0x2a2a2e }), capacity);
+    for (const im of [...this.hair, this.eyes, this.arms, this.shoes]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false;
+      im.count = 0;
+      this.group.add(im);
+    }
     // Cars: a low body, a glass cabin set back from the bonnet, and four wheels.
     this.cars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.16, 0.84).translate(0, 0.15, 0), mat.clone(), Math.ceil(capacity / 4));
     this.cabins = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.15, 0.4).translate(0, 0.3, -0.06), new THREE.MeshLambertMaterial({ color: 0xbcd9e8 }), Math.ceil(capacity / 4));
@@ -331,6 +386,11 @@ export class People {
     const up = new THREE.Vector3(0, 1, 0);
     const col = new THREE.Color();
     const far = zoom < 0.9;
+    // Level of detail: hair and faces from medium distance, arms and shoes close up.
+    const showHair = zoom >= 1.3;
+    const showDetail = zoom >= 2;
+    const hairN = [0, 0, 0];
+    let nd = 0;
     let ni = 0;
     let ci = 0;
     let pi = 0;
@@ -351,6 +411,7 @@ export class People {
         let car = false;
         let walking = false;
         let onSite = false;
+        let indoor = false;
         if (act === R_TRAVEL) {
           car = (info & F_CAR) !== 0;
           const rt = this.routes.get(`${reg.id}/${routeKey(a[i + A_FROM], a[i + A_TO], car)}`);
@@ -366,6 +427,7 @@ export class People {
           const def = this.content.buildings[reg.buildings[place * BUILDING_STRIDE]];
           const outdoor = reg.outdoor[place] !== 0;
           onSite = reg.outdoor[place] === 2;
+          indoor = !outdoor;
           if (!outdoor) {
             if (!this.interiors || far) continue;
             const bx = reg.origin[0] + reg.buildings[place * BUILDING_STRIDE + 1];
@@ -400,7 +462,8 @@ export class People {
           continue;
         }
         if (ni >= this.capacity) continue;
-        const scale = age < 6 ? 0.55 : age < 13 ? 0.72 : age < 16 ? 0.88 : 1;
+        // Indoors, figures fit under the next floor (a storey is lower than a person).
+        const scale = (age < 6 ? 0.55 : age < 13 ? 0.72 : age < 16 ? 0.88 : 1) * (indoor ? 0.6 : 1);
         if (walking) pos.y += Math.abs(Math.sin(realMs / 110 + id)) * 0.04;
         if (pose === 2) {
           q.setFromAxisAngle(up, yaw).multiply(lying);
@@ -413,13 +476,51 @@ export class People {
         this.heads.setMatrixAt(ni, m);
         this.legs.setMatrixAt(ni, m);
         // Builders on a site wear high-visibility vests and yellow helmets.
-        this.bodies.setColorAt(ni, col.setHex(onSite ? 0xff8f00 : SHIRTS[seed % SHIRTS.length]));
-        this.heads.setColorAt(ni, col.setHex(onSite ? 0xffd600 : SKINS[(seed >> 4) % SKINS.length]));
+        const shirt = onSite ? 0xff8f00 : SHIRTS[seed % SHIRTS.length];
+        this.bodies.setColorAt(ni, col.setHex(shirt));
+        this.heads.setColorAt(ni, col.setHex(SKINS[(seed >> 4) % SKINS.length]));
+        this.legs.setColorAt(ni, col.setHex(age < 6 ? shirt : PANTS[Math.floor(hash(id, 31) * PANTS.length)]));
+        if (showHair) {
+          // A style and a colour per person, greying with age; builders wear a helmet.
+          const female = (info & F_FEMALE) !== 0;
+          const r = hash(id, 32);
+          let style = female ? (r < 0.5 ? 1 : r < 0.8 ? 2 : 0) : r < 0.06 ? 1 : 0;
+          const bald = !female && age > 45 && hash(id, 33) < 0.25 && !onSite;
+          if (onSite) style = 0;
+          let hc = HAIR_COLOURS[Math.floor(hash(id, 34) * HAIR_COLOURS.length)];
+          if (age > 72) hc = 0xe9e5dc;
+          else if (age > 55 && hash(id, 35) < 0.6) hc = 0xa8a8a6;
+          if (onSite) hc = 0xffd600;
+          if (!bald) {
+            const im = this.hair[style];
+            im.setMatrixAt(hairN[style], m);
+            im.setColorAt(hairN[style]++, col.setHex(hc));
+          }
+          this.eyes.setMatrixAt(nd, m);
+          if (showDetail) {
+            this.arms.setMatrixAt(nd, m);
+            this.arms.setColorAt(nd, col.setHex(shirt));
+            this.shoes.setMatrixAt(nd, m);
+          }
+          nd++;
+        }
         this.bodyOwner[ni++] = key;
       }
     });
     for (const im of [this.legs, this.bodies, this.heads]) {
       im.count = ni;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
+    this.hair.forEach((im, k) => {
+      im.count = hairN[k];
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    });
+    this.eyes.count = nd;
+    this.arms.count = showDetail ? nd : 0;
+    this.shoes.count = showDetail ? nd : 0;
+    for (const im of [this.eyes, this.arms, this.shoes]) {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
