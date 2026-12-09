@@ -411,6 +411,7 @@ export class People {
         let car = false;
         let walking = false;
         let onSite = false;
+        let indoor = false;
         if (act === R_TRAVEL) {
           car = (info & F_CAR) !== 0;
           const rt = this.routes.get(`${reg.id}/${routeKey(a[i + A_FROM], a[i + A_TO], car)}`);
@@ -426,6 +427,7 @@ export class People {
           const def = this.content.buildings[reg.buildings[place * BUILDING_STRIDE]];
           const outdoor = reg.outdoor[place] !== 0;
           onSite = reg.outdoor[place] === 2;
+          indoor = !outdoor;
           if (!outdoor) {
             if (!this.interiors || far) continue;
             const bx = reg.origin[0] + reg.buildings[place * BUILDING_STRIDE + 1];
@@ -460,7 +462,8 @@ export class People {
           continue;
         }
         if (ni >= this.capacity) continue;
-        const scale = age < 6 ? 0.55 : age < 13 ? 0.72 : age < 16 ? 0.88 : 1;
+        // Indoors, figures fit under the next floor (a storey is lower than a person).
+        const scale = (age < 6 ? 0.55 : age < 13 ? 0.72 : age < 16 ? 0.88 : 1) * (indoor ? 0.6 : 1);
         if (walking) pos.y += Math.abs(Math.sin(realMs / 110 + id)) * 0.04;
         if (pose === 2) {
           q.setFromAxisAngle(up, yaw).multiply(lying);
