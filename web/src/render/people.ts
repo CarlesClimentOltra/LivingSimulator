@@ -73,6 +73,62 @@ const SHOES = boxes([
   [0.07, 0.035, 0.125, 0.043, 0.018, 0.012],
   [0.07, 0.035, 0.125, -0.043, 0.018, 0.012],
 ]);
+// Clothes and accessories (drawn over the basic figure).
+const SKIRT = boxes([[0.21, 0.12, 0.14, 0, 0.135, 0]]);
+const SHORTS = boxes([[0.168, 0.075, 0.106, 0, 0.13, 0]]);
+const COAT = boxes([
+  [0.216, 0.29, 0.135, 0, 0.225, 0],
+  [0.05, 0.16, 0.075, 0.126, 0.27, 0],
+  [0.05, 0.16, 0.075, -0.126, 0.27, 0],
+]);
+const CAP = boxes([
+  [0.165, 0.045, 0.16, 0, 0.535, 0],
+  [0.12, 0.012, 0.07, 0, 0.515, 0.105],
+]);
+const BRIMMED_HAT = boxes([
+  [0.25, 0.012, 0.24, 0, 0.518, 0],
+  [0.15, 0.075, 0.15, 0, 0.56, 0],
+]);
+const BEANIE = boxes([[0.17, 0.075, 0.16, 0, 0.535, -0.005]]);
+const GLASSES = boxes([
+  [0.05, 0.035, 0.008, 0.035, 0.452, 0.076],
+  [0.05, 0.035, 0.008, -0.035, 0.452, 0.076],
+  [0.03, 0.01, 0.008, 0, 0.46, 0.076],
+]);
+const BACKPACK = boxes([[0.15, 0.16, 0.065, 0, 0.27, -0.095]]);
+const COATS = [0x2c3e50, 0x8d6e4f, 0x5d6d7e, 0x7b241c, 0x1b4f72, 0x4a4a4a];
+const SKIRTS = [0x283593, 0x6a1b9a, 0x37474f, 0xad1457, 0x5d4037, 0x00695c];
+const HATS = [0x263238, 0x795548, 0xb71c1c, 0x1565c0, 0x33691e, 0xf9a825, 0x6d4c41];
+const BAGS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0xfb8c00];
+
+/** One instanced mesh filled anew every frame. */
+class Layer {
+  readonly mesh: THREE.InstancedMesh;
+  n = 0;
+  private c = new THREE.Color();
+  constructor(geometry: THREE.BufferGeometry, capacity: number, color = 0xffffff, basic = false) {
+    const mat = basic ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color });
+    this.mesh = new THREE.InstancedMesh(geometry, mat, capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+  }
+  add(m: THREE.Matrix4, color?: number) {
+    if (this.n >= this.mesh.instanceMatrix.count) return;
+    this.mesh.setMatrixAt(this.n, m);
+    if (color !== undefined) this.mesh.setColorAt(this.n, this.c.setHex(color));
+    this.n++;
+  }
+  begin() {
+    this.n = 0;
+  }
+  end() {
+    this.mesh.count = this.n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+}
+
 const HAIR_COLOURS = [0x2b1d14, 0x2b1d14, 0x4a2f1b, 0x4a2f1b, 0x7b4a24, 0xd8b36a, 0xc99a52, 0xa0461d];
 const PANTS = [0x2f4a6d, 0x37474f, 0x263238, 0x8d7b65, 0x4e5b6e, 0x5d4037];
 
@@ -106,6 +162,13 @@ export class People {
   private eyes!: THREE.InstancedMesh;
   private arms!: THREE.InstancedMesh;
   private shoes!: THREE.InstancedMesh;
+  // Clothes over the figure (medium distance) and small accessories (close up).
+  private skirts!: Layer;
+  private shorts!: Layer;
+  private coats!: Layer;
+  private hats: Layer[] = [];
+  private glasses!: Layer;
+  private backpacks!: Layer;
   private bodies: THREE.InstancedMesh;
   private heads: THREE.InstancedMesh;
   private cars: THREE.InstancedMesh;
@@ -136,6 +199,13 @@ export class People {
     this.eyes = new THREE.InstancedMesh(EYES, new THREE.MeshBasicMaterial({ color: 0x1f1f24 }), capacity);
     this.arms = new THREE.InstancedMesh(ARMS, new THREE.MeshLambertMaterial({ color: 0xffffff }), capacity);
     this.shoes = new THREE.InstancedMesh(SHOES, new THREE.MeshLambertMaterial({ color: 0x2a2a2e }), capacity);
+    this.skirts = new Layer(SKIRT, capacity);
+    this.shorts = new Layer(SHORTS, capacity);
+    this.coats = new Layer(COAT, capacity);
+    this.hats = [CAP, BRIMMED_HAT, BEANIE].map((g) => new Layer(g, capacity));
+    this.glasses = new Layer(GLASSES, capacity, 0xffffff, true);
+    this.backpacks = new Layer(BACKPACK, capacity);
+    for (const l of [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks]) this.group.add(l.mesh);
     for (const im of [...this.hair, this.eyes, this.arms, this.shoes]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false;
@@ -391,6 +461,8 @@ export class People {
     const showDetail = zoom >= 2;
     const hairN = [0, 0, 0];
     let nd = 0;
+    const layers = [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks];
+    for (const l of layers) l.begin();
     let ni = 0;
     let ci = 0;
     let pi = 0;
@@ -479,10 +551,32 @@ export class People {
         const shirt = onSite ? 0xff8f00 : SHIRTS[seed % SHIRTS.length];
         this.bodies.setColorAt(ni, col.setHex(shirt));
         this.heads.setColorAt(ni, col.setHex(SKINS[(seed >> 4) % SKINS.length]));
-        this.legs.setColorAt(ni, col.setHex(age < 6 ? shirt : PANTS[Math.floor(hash(id, 31) * PANTS.length)]));
+        // Outfit: trousers, shorts or a skirt/dress; some wear a coat, a hat, glasses or carry
+        // a backpack. Chosen per person (hash of the agent id), so it never changes.
+        const female = (info & F_FEMALE) !== 0;
+        const skin = SKINS[(seed >> 4) % SKINS.length];
+        const o = hash(id, 40);
+        const lower = age < 4 ? 0 : female && o < 0.38 ? (o < 0.15 ? 3 : 2) : !female && o < (age < 16 ? 0.4 : 0.12) ? 1 : 0;
+        // lower: 0 trousers, 1 shorts, 2 skirt, 3 dress (skirt in the shirt's colour)
+        this.legs.setColorAt(ni, col.setHex(age < 6 && lower === 0 ? shirt : lower === 0 ? PANTS[Math.floor(hash(id, 31) * PANTS.length)] : skin));
+        if (showHair && !onSite) {
+          if (lower === 1) this.shorts.add(m, PANTS[Math.floor(hash(id, 31) * PANTS.length)]);
+          if (lower >= 2) this.skirts.add(m, lower === 3 ? shirt : SKIRTS[Math.floor(hash(id, 41) * SKIRTS.length)]);
+          if (age >= 16 && lower !== 3 && hash(id, 42) < 0.15 && !indoor) this.coats.add(m, COATS[Math.floor(hash(id, 43) * COATS.length)]);
+          const h = hash(id, 44);
+          if (!indoor && h < 0.2) {
+            // Older people favour brimmed hats, the young caps; beanies for anyone.
+            const kind = age > 55 ? (h < 0.12 ? 1 : 2) : age < 30 ? (h < 0.13 ? 0 : 2) : Math.floor(h * 15) % 3;
+            this.hats[kind].add(m, kind === 1 ? [0x5d4037, 0x37474f, 0xd7ccc8][Math.floor(hash(id, 45) * 3)] : HATS[Math.floor(hash(id, 45) * HATS.length)]);
+          }
+        }
+        if (showDetail && !onSite) {
+          const g = hash(id, 46);
+          if (age >= 8 && g < (age > 45 ? 0.45 : 0.18)) this.glasses.add(m, hash(id, 47) < 0.25 && !indoor ? 0x111318 : 0x3e2723);
+          if (age >= 6 && age <= 24 && hash(id, 48) < 0.55 && !indoor) this.backpacks.add(m, BAGS[Math.floor(hash(id, 49) * BAGS.length)]);
+        }
         if (showHair) {
           // A style and a colour per person, greying with age; builders wear a helmet.
-          const female = (info & F_FEMALE) !== 0;
           const r = hash(id, 32);
           let style = female ? (r < 0.5 ? 1 : r < 0.8 ? 2 : 0) : r < 0.06 ? 1 : 0;
           const bald = !female && age > 45 && hash(id, 33) < 0.25 && !onSite;
@@ -517,6 +611,7 @@ export class People {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     });
+    for (const l of layers) l.end();
     this.eyes.count = nd;
     this.arms.count = showDetail ? nd : 0;
     this.shoes.count = showDetail ? nd : 0;
