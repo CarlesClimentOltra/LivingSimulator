@@ -25,6 +25,7 @@ import {
 import type { CityRegion, Content } from './city';
 import { BASE_H, FLOOR_H, FOOT } from './city';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Weather } from '../sim/weather';
 
 /** Four dark wheels for a vehicle of half-width `w` and half-length `l`. */
 function wheels(w: number, l: number, r: number): THREE.BufferGeometry {
@@ -95,6 +96,12 @@ const GLASSES = boxes([
   [0.05, 0.035, 0.008, -0.035, 0.452, 0.076],
   [0.03, 0.01, 0.008, 0, 0.46, 0.076],
 ]);
+const UMBRELLA = boxes([
+  [0.36, 0.03, 0.36, 0.04, 0.68, 0],
+  [0.22, 0.04, 0.22, 0.04, 0.71, 0],
+  [0.02, 0.26, 0.02, 0.1, 0.55, 0],
+]);
+const UMBRELLAS = [0x263238, 0xc62828, 0x1565c0, 0xf9a825, 0x6a1b9a, 0x2e7d32, 0xad1457, 0x37474f];
 const BACKPACK = boxes([[0.15, 0.16, 0.065, 0, 0.27, -0.095]]);
 const COATS = [0x2c3e50, 0x8d6e4f, 0x5d6d7e, 0x7b241c, 0x1b4f72, 0x4a4a4a];
 const SKIRTS = [0x283593, 0x6a1b9a, 0x37474f, 0xad1457, 0x5d4037, 0x00695c];
@@ -169,6 +176,9 @@ export class People {
   private hats: Layer[] = [];
   private glasses!: Layer;
   private backpacks!: Layer;
+  private umbrellas!: Layer;
+  /** The current weather (set by the frame loop): umbrellas, coats, hats and shorts follow it. */
+  weather: Weather | null = null;
   private bodies: THREE.InstancedMesh;
   private heads: THREE.InstancedMesh;
   private cars: THREE.InstancedMesh;
@@ -205,7 +215,8 @@ export class People {
     this.hats = [CAP, BRIMMED_HAT, BEANIE].map((g) => new Layer(g, capacity));
     this.glasses = new Layer(GLASSES, capacity, 0xffffff, true);
     this.backpacks = new Layer(BACKPACK, capacity);
-    for (const l of [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks]) this.group.add(l.mesh);
+    this.umbrellas = new Layer(UMBRELLA, capacity);
+    for (const l of [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks, this.umbrellas]) this.group.add(l.mesh);
     for (const im of [...this.hair, this.eyes, this.arms, this.shoes]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false;
@@ -461,7 +472,10 @@ export class People {
     const showDetail = zoom >= 2;
     const hairN = [0, 0, 0];
     let nd = 0;
-    const layers = [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks];
+    const layers = [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks, this.umbrellas];
+    const temp = this.weather?.temp ?? 15;
+    const raining = (this.weather?.rain ?? 0) > 0.08;
+    const sunny = (this.weather?.cloud ?? 0.3) < 0.4 && temp > 15;
     for (const l of layers) l.begin();
     let ni = 0;
     let ci = 0;
@@ -556,23 +570,38 @@ export class People {
         const female = (info & F_FEMALE) !== 0;
         const skin = SKINS[(seed >> 4) % SKINS.length];
         const o = hash(id, 40);
-        const lower = age < 4 ? 0 : female && o < 0.38 ? (o < 0.15 ? 3 : 2) : !female && o < (age < 16 ? 0.4 : 0.12) ? 1 : 0;
+        // Shorts only when it is warm, more of them when it is hot.
+        const shortsShare = temp < 16 ? 0 : temp > 22 ? (age < 16 ? 0.6 : 0.4) : age < 16 ? 0.4 : 0.12;
+        const lower = age < 4 ? 0 : female && o < 0.38 ? (o < 0.15 ? 3 : 2) : !female && o < shortsShare ? 1 : 0;
         // lower: 0 trousers, 1 shorts, 2 skirt, 3 dress (skirt in the shirt's colour)
         this.legs.setColorAt(ni, col.setHex(age < 6 && lower === 0 ? shirt : lower === 0 ? PANTS[Math.floor(hash(id, 31) * PANTS.length)] : skin));
         if (showHair && !onSite) {
           if (lower === 1) this.shorts.add(m, PANTS[Math.floor(hash(id, 31) * PANTS.length)]);
           if (lower >= 2) this.skirts.add(m, lower === 3 ? shirt : SKIRTS[Math.floor(hash(id, 41) * SKIRTS.length)]);
-          if (age >= 16 && lower !== 3 && hash(id, 42) < 0.15 && !indoor) this.coats.add(m, COATS[Math.floor(hash(id, 43) * COATS.length)]);
+          // Coats when it is cold (each person feels the cold at their own temperature).
+          if (age >= 16 && !indoor && temp < 4 + 10 * hash(id, 42)) this.coats.add(m, COATS[Math.floor(hash(id, 43) * COATS.length)]);
           const h = hash(id, 44);
-          if (!indoor && h < 0.2) {
-            // Older people favour brimmed hats, the young caps; beanies for anyone.
-            const kind = age > 55 ? (h < 0.12 ? 1 : 2) : age < 30 ? (h < 0.13 ? 0 : 2) : Math.floor(h * 15) % 3;
+          const cold = temp < 5;
+          const hot = sunny && temp > 22;
+          if (!indoor && h < (cold ? 0.45 : hot ? 0.35 : 0.2)) {
+            // Older people favour brimmed hats, the young caps; beanies for anyone, and for
+            // most when it is cold; sun hats and caps on hot days.
+            const kind = cold
+              ? age > 55 && h < 0.1 ? 1 : 2
+              : hot
+                ? age > 55 || h > 0.2 ? 1 : 0
+                : age > 55 ? (h < 0.12 ? 1 : 2) : age < 30 ? (h < 0.13 ? 0 : 2) : Math.floor(h * 15) % 3;
             this.hats[kind].add(m, kind === 1 ? [0x5d4037, 0x37474f, 0xd7ccc8][Math.floor(hash(id, 45) * 3)] : HATS[Math.floor(hash(id, 45) * HATS.length)]);
           }
         }
+        if (showHair && !onSite && !indoor && raining && age >= 10 && hash(id, 50) < 0.65) {
+          this.umbrellas.add(m, UMBRELLAS[Math.floor(hash(id, 51) * UMBRELLAS.length)]);
+        }
         if (showDetail && !onSite) {
           const g = hash(id, 46);
-          if (age >= 8 && g < (age > 45 ? 0.45 : 0.18)) this.glasses.add(m, hash(id, 47) < 0.25 && !indoor ? 0x111318 : 0x3e2723);
+          const shades = sunny && !indoor;
+          if (age >= 8 && g < (age > 45 ? 0.45 : 0.18)) this.glasses.add(m, hash(id, 47) < (shades ? 0.6 : 0.1) && !indoor ? 0x111318 : 0x3e2723);
+          else if (shades && age >= 12 && g < 0.5) this.glasses.add(m, 0x111318);
           if (age >= 6 && age <= 24 && hash(id, 48) < 0.55 && !indoor) this.backpacks.add(m, BAGS[Math.floor(hash(id, 49) * BAGS.length)]);
         }
         if (showHair) {

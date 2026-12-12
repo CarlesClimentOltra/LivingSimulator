@@ -369,6 +369,15 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   so streets and people stay visible; street lamps, centre lines, zebra crossings, parks
   and plazas with paths, fountains and benches; names of shops, cafés and schools when
   zoomed in. Rendering only: the simulation is unchanged.
+- **Weather and seasons.** Derived from the simulated date alone (`web/src/sim/weather.ts`),
+  so every viewer sees the same sky: a mild climate with warm and cold spells, fronts and
+  showers, drier summers; rain and snow drawn on the GPU, snow lying on roofs, grass and
+  trees (melting with the temperature), wet streets, a greyer sky under clouds. Trees leaf
+  out and blossom in spring, turn yellow, orange and red in autumn and stand bare in
+  winter. People dress for it: umbrellas, coats and beanies in the cold, shorts, sun hats
+  and sunglasses on hot days. The clock shows an icon and the temperature. Rendering only
+  for now: the simulation does not react to the weather yet. `?weather=clear|rain|snow`
+  and `?doy=N` force it for screenshots.
 
 ## Continuous tracks (all phases)
 

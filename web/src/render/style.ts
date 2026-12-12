@@ -39,6 +39,56 @@ export function treeColor(r: number, out: THREE.Color): THREE.Color {
   return out.setHSL(0.27 + r * 0.07, 0.42, 0.42 + r * 0.12);
 }
 
+const tmpA = new THREE.Color();
+const tmpB = new THREE.Color();
+function clamp01(x: number) {
+  return Math.min(1, Math.max(0, x));
+}
+
+/**
+ * Trees through the year (day of year 0–364). About a third are evergreens; the rest leaf
+ * out in spring (some in blossom), turn yellow, orange and red in autumn and stand bare
+ * (a smaller brown crown) in winter. Returns the crown's scale factor; sets `out`.
+ */
+export function seasonalTree(r: number, doy: number, out: THREE.Color): number {
+  if (r < 0.3) {
+    out.setHSL(0.36, 0.36, 0.28 + r * 0.25);
+    return 1;
+  }
+  const d = ((doy % 365) + 365) % 365;
+  const bare = tmpA.setHSL(0.07, 0.16, 0.4 + r * 0.1);
+  const green = treeColor(r, tmpB);
+  // Each tree a few days earlier or later than its neighbours.
+  const j = (r - 0.65) * 20;
+  if (d < 75 + j || d >= 345 + j) {
+    out.copy(bare);
+    return 0.62;
+  }
+  if (d < 112 + j) {
+    const k = clamp01((d - 75 - j) / 30);
+    if (r > 0.8 && d > 82 + j) {
+      // Blossom: pink or white, before the leaves.
+      out.setHSL(r > 0.92 ? 0.12 : 0.94, r > 0.92 ? 0.3 : 0.55, r > 0.92 ? 0.92 : 0.8);
+      return 0.95;
+    }
+    out.copy(bare).lerp(tmpB.setHSL(0.24, 0.55, 0.56), k);
+    return 0.62 + 0.36 * k;
+  }
+  if (d < 255 + j) {
+    out.copy(green);
+    return 1;
+  }
+  const autumn = r > 0.78 ? tmpA.setHSL(0.0, 0.7, 0.4) : tmpA.setHSL(r > 0.55 ? 0.06 : 0.12, 0.72, 0.5);
+  if (d < 310 + j) {
+    out.copy(green).lerp(autumn, clamp01((d - 255 - j) / 40));
+    return 1;
+  }
+  // Leaves fall.
+  const k = clamp01((d - 310 - j) / 30);
+  out.copy(autumn).lerp(tmpB.setHSL(0.07, 0.16, 0.4 + r * 0.1), k);
+  return 1 - 0.38 * k;
+}
+
 /** Collects instances of one detail mesh while the city is built. */
 export class Batch {
   readonly matrices: THREE.Matrix4[] = [];
