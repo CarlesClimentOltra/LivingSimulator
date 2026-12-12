@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { BUILDING_STRIDE, INCIDENT_STRIDE, SITE_STRIDE, type RegionStatic } from '../sim/protocol';
-import { awningColor, Batch, FLAT_ROOF, facadeColor, roofColor, treeColor } from './style';
+import { awningColor, Batch, FLAT_ROOF, facadeColor, roofColor, seasonalTree } from './style';
+import { weatherize } from './weather';
 
 export const FLOOR_H = 0.36;
 /** Share of its plot a building covers on screen: the gap around blocks leaves room for
@@ -329,6 +330,7 @@ export class City {
       }
     });
     this.layer.clear();
+    this.treeSets.length = 0;
     this.regions.length = 0;
     this.slabCentre.set(1e9, 0, 1e9);
     this.build(statics);
@@ -517,8 +519,8 @@ export class City {
     this.bodies.geometry.setAttribute('aLit', this.litAttr);
     this.bodyOwner = new Int32Array(totalBodies);
     this.expected = new Float32Array(totalBodies);
-    const roofsG = new THREE.InstancedMesh(prism(), new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, gabled));
-    const roofsF = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, flat));
+    const roofsG = new THREE.InstancedMesh(prism(), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff })), Math.max(1, gabled));
+    const roofsF = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff })), Math.max(1, flat));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const col = new THREE.Color();
@@ -556,7 +558,7 @@ export class City {
       const solar = (s.info.techs ?? []).includes('solar_roofs');
       const [ox, oz] = origin;
       // Ground.
-      const ground = new THREE.Mesh(groundQuad(w, h), new THREE.MeshLambertMaterial({ map: groundTexture(s.tiles, w, h) }));
+      const ground = new THREE.Mesh(groundQuad(w, h), weatherize(new THREE.MeshLambertMaterial({ map: groundTexture(s.tiles, w, h) })));
       ground.position.set(ox, 0, oz);
       ground.receiveShadow = true;
       this.layer.add(ground);
@@ -779,7 +781,7 @@ export class City {
   private addImpostors(statics: RegionStatic[]) {
     const far = this.meta.filter((m) => !statics.some((s) => s.info.id === m.id));
     if (!far.length) return;
-    const ground = new THREE.MeshLambertMaterial({ color: 0xa5c98a });
+    const ground = weatherize(new THREE.MeshLambertMaterial({ color: 0xa5c98a }));
     const blocks: THREE.Matrix4[] = [];
     const q = new THREE.Quaternion();
     for (const m of far) {
@@ -809,8 +811,36 @@ export class City {
     this.layer.add(im);
   }
 
+  /** Trees, recoloured as the seasons pass. */
+  private treeSets: { crowns: THREE.InstancedMesh; trees: [number, number, number][] }[] = [];
+  private seasonDay = -1;
+  setSeason(doy: number) {
+    const day = Math.floor(doy);
+    if (day === this.seasonDay) return;
+    this.seasonDay = day;
+    for (const s of this.treeSets) this.colourTrees(s.crowns, s.trees);
+  }
+
+  private colourTrees(crowns: THREE.InstancedMesh, trees: [number, number, number][]) {
+    const m = new THREE.Matrix4();
+    const col = new THREE.Color();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const day = Math.max(0, this.seasonDay);
+    trees.forEach(([x, z, r], i) => {
+      const s = (0.75 + r * 0.6) * seasonalTree(r, day, col);
+      // The crown shrinks towards the trunk top when bare.
+      m.compose(v.set(x, 0.9 * (0.75 + r * 0.6) * (1 - s / (0.75 + r * 0.6)), z), q, sc.set(s, s, s));
+      crowns.setMatrixAt(i, m);
+      crowns.setColorAt(i, col);
+    });
+    crowns.instanceMatrix.needsUpdate = true;
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+  }
+
   private addTrees(trees: [number, number, number][]) {
-    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.9, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), trees.length);
+    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.9, 0), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), trees.length);
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.4, 0.12).translate(0, 0.2, 0), new THREE.MeshLambertMaterial({ color: 0x7a5236 }), trees.length);
     const m = new THREE.Matrix4();
     const col = new THREE.Color();
@@ -820,9 +850,10 @@ export class City {
       m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
       crowns.setMatrixAt(i, m);
       trunks.setMatrixAt(i, m);
-      treeColor(r, col);
-      crowns.setColorAt(i, col);
+      crowns.setColorAt(i, col.setHex(0xffffff));
     });
+    this.colourTrees(crowns, trees);
+    this.treeSets.push({ crowns, trees });
     for (const im of [crowns, trunks]) {
       im.castShadow = true;
       im.instanceMatrix.needsUpdate = true;
@@ -939,7 +970,7 @@ export class City {
     tex.repeat.set(w / (P * 28), d / (P * 28));
     tex.needsUpdate = true;
     const g = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2);
-    const land = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex }));
+    const land = new THREE.Mesh(g, weatherize(new THREE.MeshLambertMaterial({ map: tex })));
     land.position.set(x0 + w / 2, -0.04, z0 + d / 2);
     this.layer.add(land);
     // Woods: clusters of trees in a band around the towns.

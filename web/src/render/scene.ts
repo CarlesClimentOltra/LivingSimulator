@@ -23,6 +23,9 @@ export class Stage {
   private slow = false;
   private frameMs: number[] = [];
   private lastFrame = 0;
+  /** 0 clear … 1 overcast (from the weather): greyer sky, softer sun. */
+  cloud = 0;
+  private readonly overcast = new THREE.Color(0x9fadb8);
   /** 0 = day … 1 = night (shared with materials). */
   readonly night = { value: 0 };
   onUserMove: () => void = () => {};
@@ -81,11 +84,14 @@ export class Stage {
     const d = daylight(tick);
     this.night.value = 1 - d;
     const sky = this.nightSky.clone().lerp(this.duskSky, Math.min(1, d * 2)).lerp(this.daySky, Math.max(0, d * 2 - 1));
+    const c = this.cloud;
+    sky.lerp(this.overcast.clone().multiplyScalar(0.15 + 0.85 * d), c * 0.8);
     (this.scene.background as THREE.Color).copy(sky);
-    // Warm sun, bright sky light: soft pastel shading with clear shadows.
-    this.sun.intensity = 0.15 + 2.3 * d;
+    // Warm sun, bright sky light: soft pastel shading with clear shadows. Clouds dim the
+    // sun and soften the shadows; the sky light stays.
+    this.sun.intensity = (0.15 + 2.3 * d) * (1 - 0.72 * c);
     this.sun.color.setRGB(1, 0.94 + 0.04 * d, 0.86 + 0.08 * d);
-    this.hemi.intensity = 0.4 + 0.8 * d;
+    this.hemi.intensity = (0.4 + 0.8 * d) * (1 + 0.25 * c);
     this.hemi.color.setRGB(0.6 + 0.35 * d, 0.65 + 0.32 * d, 0.85 + 0.15 * d);
     const angle = ((tick % 1440) / 1440) * Math.PI * 2;
     this.sun.position.set(this.target.x + Math.cos(angle) * 100, 160, this.target.z + 80 + Math.sin(angle) * 40);
@@ -94,7 +100,7 @@ export class Stage {
       // The shadow map covers what the camera sees; far away, no shadows at all.
       const half = Math.min(140, (this.viewSize / this.camera.zoom) * 0.9);
       const cam = this.sun.shadow.camera;
-      this.sun.castShadow = !this.slow && this.camera.zoom > 0.8 && d > 0.05;
+      this.sun.castShadow = !this.slow && this.camera.zoom > 0.8 && d > 0.05 && c < 0.8;
       if (cam.right !== half) {
         cam.left = -half;
         cam.right = half;

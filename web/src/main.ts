@@ -8,6 +8,10 @@ import { People } from './render/people';
 import { Stage } from './render/scene';
 import type { FromWorker, Manifest, RegionStatic, ToWorker } from './sim/protocol';
 import { formatClock, formatDate, tickAt } from './sim/time';
+import { weatherAt, weatherLabel } from './sim/weather';
+import { grassTint, Precipitation, WEATHER_UNIFORMS } from './render/weather';
+
+const precipitation = new Precipitation();
 import { h, renderAgentCard, renderBuildingCard, renderNews, renderStats, setSiteHandler, type AgentCard, type BuildingCard, type NewsLine, type Stats } from './ui/panels';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -122,6 +126,7 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
   people = new People(content, city.regions, Math.max(4096, Math.ceil(total * 1.3)));
   stage.scene.add(people.group);
   stage.scene.add(marker);
+  stage.scene.add(precipitation.group);
   focusRegion(m.regions.some((r) => r.id === hashTown) ? hashTown : m.regions[0].id);
   // "#view=x,z,zoom" puts the camera somewhere exact (screenshots, links to a place).
   const view = new URLSearchParams(location.hash.slice(1)).get('view')?.split(',').map(Number);
@@ -435,7 +440,17 @@ function frame() {
   const real = tickAt(now, manifest.epoch_ms);
   // The state at simTick covers [simTick - 1, simTick): interpolate inside it.
   const t = Math.min(Math.max(real, simTick - 1), simTick - 0.001);
+  // Weather and season (derived from the sim time; render-only).
+  const weather = weatherAt(t);
+  stage.cloud = weather.cloud;
   stage.setTime(t);
+  WEATHER_UNIFORMS.uSnow.value = weather.cover;
+  WEATHER_UNIFORMS.uWet.value = weather.wet;
+  grassTint(weather.doy, WEATHER_UNIFORMS.uGrass.value);
+  city.setSeason(weather.doy);
+  people.weather = weather;
+  const el = stage.renderer.domElement;
+  precipitation.update(weather, stage.target, stage.unitsPerPixel() * Math.max(el.clientWidth, el.clientHeight) * 1.2, stage.renderer.getPixelRatio(), now);
   const zoom = stage.camera.zoom;
   const wantInteriors = zoom > 4;
   if (wantInteriors !== interiorsOn) {
@@ -463,6 +478,6 @@ function frame() {
   city.setNight(stage.night.value);
   sendView(now);
   $('time').textContent = formatClock(t);
-  $('date').textContent = formatDate(t) + (catchingUp ? ' · catching up…' : '');
+  $('date').textContent = formatDate(t) + ' · ' + weatherLabel(weather, stage.night.value > 0.5) + (catchingUp ? ' · catching up…' : '');
   stage.render();
 }
