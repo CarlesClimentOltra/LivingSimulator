@@ -11,6 +11,12 @@ import {
   BUILDING_STRIDE,
   INCIDENT_STRIDE,
   PATROL_STRIDE,
+  SERVICE_AMBULANCE,
+  SERVICE_AMBULANCE_QUIET,
+  SERVICE_GARBAGE,
+  SERVICE_STRIDE,
+  SERVICE_TAXI,
+  SERVICE_VAN,
   A_FROM,
   A_INFO,
   A_TO,
@@ -191,7 +197,17 @@ interface ContentLite {
   activities: { kind: string }[];
 }
 let contentLite: ContentLite;
-const patrolInfo = new Map<number, { stations: number[]; targets: number[]; gateway: number; buses: number }>();
+interface PatrolInfo {
+  stations: number[];
+  targets: number[];
+  gateway: number;
+  buses: number;
+  population: number;
+  warehouses: number[];
+  shops: number[];
+  hospitals: number[];
+}
+const patrolInfo = new Map<number, PatrolInfo>();
 const PATROL_LEG = 16;
 
 function hashU(a: number, b: number): number {
@@ -219,17 +235,27 @@ function liveStatic(id: number): RegionStatic {
     const info = JSON.parse(sim.region_info(id));
     const buildings = sim.buildings(id);
     const police = contentLite.tags.indexOf('police');
+    const tag = (n: string) => contentLite.tags.indexOf(n);
+    const warehouse = tag('warehouse');
+    const hospital = tag('hospital');
+    const shopTags = ['shop', 'grocery', 'restaurant', 'cafe', 'bar'].map(tag).filter((x) => x >= 0);
     const stations: number[] = [];
     const targets: number[] = [];
+    const warehouses: number[] = [];
+    const shops: number[] = [];
+    const hospitals: number[] = [];
     for (let b = 0; b * BUILDING_STRIDE < buildings.length; b++) {
       const d = contentLite.buildings[buildings[b * BUILDING_STRIDE]];
       if (police >= 0 && d.tags.includes(police)) stations.push(b);
       if (d.roof !== 'None') targets.push(b);
+      if (warehouse >= 0 && d.tags.includes(warehouse)) warehouses.push(b);
+      if (hospital >= 0 && d.tags.includes(hospital)) hospitals.push(b);
+      if (d.tags.some((t) => shopTags.includes(t))) shops.push(b);
     }
     const gateway = info.gateways.length ? info.gateways[0].building : -1;
     // Electric buses (Phase 7): one per ~1,200 people.
     const buses = (info.techs ?? []).includes('electric_buses') ? Math.min(10, Math.ceil(info.population / 1200)) : 0;
-    patrolInfo.set(id, { stations, targets, gateway, buses });
+    patrolInfo.set(id, { stations, targets, gateway, buses, population: info.population, warehouses, shops, hospitals });
     return {
       info,
       tiles: sim.tiles(id),
@@ -251,6 +277,55 @@ function busLegs(id: number, tick: number): Uint32Array {
   const out = new Uint32Array(p.buses * PATROL_STRIDE);
   for (let b = 0; b < p.buses; b++) out.set([at(b, leg - 1), at(b, leg), leg * LEG, leg * LEG + LEG - 1], b * PATROL_STRIDE);
   return out;
+}
+
+/**
+ * Service vehicles (cosmetic, like the patrols): delivery vans between warehouses and
+ * shops in the daytime, rubbish lorries in the early morning, taxis, and ambulances that
+ * now and then leave the hospital with their lights on.
+ */
+function serviceLegs(id: number, tick: number): Uint32Array {
+  const p = patrolInfo.get(id);
+  if (!p || !p.targets.length) return new Uint32Array(0);
+  const hour = ((tick + 360) % 1440) / 60;
+  const out: number[] = [];
+  const pick = (list: number[], a: number, b: number) => list[hashU(a, b) % list.length];
+  const legs = (n: number, len: number, kind: number, salt: number, stop: (v: number, l: number) => number) => {
+    const leg = Math.floor(tick / len);
+    for (let v = 0; v < n; v++) {
+      // Each vehicle starts its legs at its own offset, so they do not all turn at once.
+      const off = hashU(v + salt, id) % len;
+      const l = Math.floor((tick - off) / len);
+      const from = stop(v, l - 1);
+      const to = stop(v, l);
+      if (from === to) continue;
+      out.push(from, to, l * len + off, l * len + off + len - 1, kind);
+    }
+    return leg;
+  };
+  if (p.warehouses.length && p.shops.length && hour >= 6 && hour < 20) {
+    const n = Math.min(8, p.warehouses.length * 2, Math.ceil(p.population / 1200));
+    legs(n, 30, SERVICE_VAN, 11, (v, l) => (((l % 3) + 3) % 3 === 0 ? p.warehouses[v % p.warehouses.length] : pick(p.shops, v * 31 + 7, l)));
+  }
+  if (hour >= 6 && hour < 10) {
+    legs(Math.min(3, Math.ceil(p.population / 3000)), 14, SERVICE_GARBAGE, 23, (v, l) => pick(p.targets, v * 53 + 3, l));
+  }
+  legs(Math.min(6, Math.ceil(p.population / 2000)), 24, SERVICE_TAXI, 37, (v, l) => pick(p.targets, v * 97 + 5, l));
+  if (p.hospitals.length) {
+    const n = Math.min(2, p.hospitals.length);
+    const len = 30;
+    for (let v = 0; v < n; v++) {
+      const base = p.hospitals[v];
+      const l = Math.floor(tick / len);
+      // Every other leg out of the hospital, a call in one of three.
+      const call = (k: number) => (k % 2 === 1 && hashU(v * 61 + id, k) % 3 === 0 ? pick(p.targets, v * 61 + 9, k) : base);
+      const from = call(l - 1);
+      const to = call(l);
+      if (from === to) continue;
+      out.push(from, to, l * len, l * len + len - 1, to !== base ? SERVICE_AMBULANCE : SERVICE_AMBULANCE_QUIET);
+    }
+  }
+  return new Uint32Array(out);
 }
 
 /** Patrol legs for the current tick: cars on duty drive every PATROL_LEG ticks. */
@@ -332,18 +407,18 @@ function sendTick(catchingUp: boolean) {
     const tick = sim.tick(id);
     const legs = patrols(id, tick, agents, incidents);
     const buses = busLegs(id, tick);
-    regions.push({ id, tick, agents, occupancy, sites: sim.sites(id), incidents, patrols: legs, buses });
+    const service = serviceLegs(id, tick);
+    regions.push({ id, tick, agents, occupancy, sites: sim.sites(id), incidents, patrols: legs, buses, service });
     if (catchingUp) continue;
-    const all = new Uint32Array(legs.length + buses.length);
-    all.set(legs);
-    all.set(buses, legs.length);
-    for (let i = 0; i < all.length; i += PATROL_STRIDE) {
-      const legs = all;
-      if (legs[i] === legs[i + 1]) continue;
-      const key = `${id}/${routeKey(legs[i], legs[i + 1], true)}`;
+    const pairs: [number, number][] = [];
+    for (const arr of [legs, buses]) for (let i = 0; i < arr.length; i += PATROL_STRIDE) pairs.push([arr[i], arr[i + 1]]);
+    for (let i = 0; i < service.length; i += SERVICE_STRIDE) pairs.push([service[i], service[i + 1]]);
+    for (const [from, to] of pairs) {
+      if (from === to) continue;
+      const key = `${id}/${routeKey(from, to, true)}`;
       if (sentRoutes.has(key)) continue;
       sentRoutes.add(key);
-      routes.push({ key, pts: sim.route(id, legs[i], legs[i + 1], true) });
+      routes.push({ key, pts: sim.route(id, from, to, true) });
     }
     for (let i = 0; i < agents.length; i += AGENT_STRIDE) {
       if (agents[i + A_ACT] !== R_TRAVEL) continue;
@@ -357,7 +432,7 @@ function sendTick(catchingUp: boolean) {
   lastSent = sim.tick(regionIds[0]);
   post(
     { type: 'tick', regions, routes, catchingUp },
-    [...regions.flatMap((r) => [r.agents.buffer, r.occupancy.buffer, r.sites.buffer, r.incidents.buffer, r.patrols.buffer, r.buses.buffer]), ...routes.map((r) => r.pts.buffer)],
+    [...regions.flatMap((r) => [r.agents.buffer, r.occupancy.buffer, r.sites.buffer, r.incidents.buffer, r.patrols.buffer, r.buses.buffer, r.service.buffer]), ...routes.map((r) => r.pts.buffer)],
   );
 }
 

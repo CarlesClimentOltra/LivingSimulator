@@ -21,6 +21,8 @@ import {
   R_NONE,
   R_TRAVEL,
   routeKey,
+  SERVICE_AMBULANCE,
+  SERVICE_STRIDE,
 } from '../sim/protocol';
 import type { CityRegion, Content } from './city';
 import { BASE_H, FLOOR_H, FOOT } from './city';
@@ -37,6 +39,87 @@ function wheels(w: number, l: number, r: number): THREE.BufferGeometry {
   }
   return mergeGeometries(parts)!;
 }
+
+/** Boxes with their own colours (vertex colours), merged: one draw call per vehicle type. */
+function painted(parts: [number, number, number, number, number, number, number][]): THREE.BufferGeometry {
+  const c = new THREE.Color();
+  return mergeGeometries(
+    parts.map(([w, h, d, x, y, z, hex]) => {
+      const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+      c.setHex(hex);
+      const n = g.getAttribute('position').count;
+      const cols = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) cols.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      return g;
+    }),
+  )!;
+}
+
+function paintedWheels(w: number, l: number, r: number): [number, number, number, number, number, number, number][] {
+  const out: [number, number, number, number, number, number, number][] = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) out.push([0.07, r * 2, r * 2, sx * w, r, sz * l, 0x2b2b2e]);
+  return out;
+}
+
+const GLASS = 0x9fc3d6;
+/** Service vehicles, facing +z (front at +z). */
+const SERVICE_GEOMETRY = [
+  // 0 delivery van: white cab, cargo box (tinted per company by the instance colour).
+  painted([
+    [0.46, 0.48, 0.74, 0, 0.34, -0.12, 0xffffff],
+    [0.44, 0.34, 0.3, 0, 0.27, 0.38, 0xf2f2f2],
+    [0.38, 0.13, 0.02, 0, 0.35, 0.535, GLASS],
+    ...paintedWheels(0.21, 0.36, 0.08),
+  ]),
+  // 1 rubbish lorry: green body, white cab.
+  painted([
+    [0.52, 0.52, 0.9, 0, 0.37, -0.16, 0x2e7d32],
+    [0.5, 0.06, 0.92, 0, 0.64, -0.16, 0x1b5e20],
+    [0.5, 0.38, 0.34, 0, 0.29, 0.46, 0xeeeeee],
+    [0.44, 0.14, 0.02, 0, 0.38, 0.635, GLASS],
+    ...paintedWheels(0.25, 0.44, 0.1),
+  ]),
+  // 2 taxi: yellow saloon with a roof sign.
+  painted([
+    [0.42, 0.16, 0.84, 0, 0.15, 0, 0xfbc02d],
+    [0.36, 0.15, 0.4, 0, 0.3, -0.06, GLASS],
+    [0.16, 0.06, 0.08, 0, 0.405, -0.04, 0xffffff],
+    [0.43, 0.035, 0.6, 0, 0.17, 0, 0x212121],
+    ...paintedWheels(0.2, 0.27, 0.075),
+  ]),
+  // 3 ambulance: white box van with a red band.
+  painted([
+    [0.48, 0.5, 0.72, 0, 0.35, -0.14, 0xffffff],
+    [0.46, 0.36, 0.3, 0, 0.28, 0.37, 0xffffff],
+    [0.49, 0.07, 1.03, 0, 0.3, 0.01, 0xd32f2f],
+    [0.4, 0.13, 0.02, 0, 0.37, 0.525, GLASS],
+    ...paintedWheels(0.22, 0.36, 0.08),
+  ]),
+];
+const COMPANIES = [0xffffff, 0xffffff, 0x8d6e63, 0x1565c0, 0xc62828, 0xef6c00, 0x00897b];
+
+/** Private cars: saloon, hatchback, SUV and minivan, as transforms of the same parts
+ * (body, cabin, wheels). */
+const CAR_SHAPES = (() => {
+  const shape = (body: number[], cabin: number[], wheel: number[]) =>
+    [body, cabin, wheel].map(([sx, sy, sz, y, z]) => new THREE.Matrix4().makeTranslation(0, y, z).multiply(new THREE.Matrix4().makeScale(sx, sy, sz)));
+  return [
+    shape([1, 1, 1, 0, 0], [1, 1, 1, 0, 0], [1, 1, 1, 0, 0]),
+    shape([1, 1.05, 0.8, 0, 0], [1, 1.05, 1, 0, 0.03], [1, 1, 0.8, 0, 0]),
+    shape([1.06, 1.55, 1.08, 0, 0], [1.05, 1.15, 1.25, 0.09, 0.02], [1.06, 1.3, 1.08, 0, 0]),
+    shape([1.06, 1.7, 1.12, 0, 0], [1.04, 1.5, 1.7, 0.07, 0.02], [1.06, 1.2, 1.12, 0, 0]),
+  ];
+})();
+
+/** Bicycle (wheels along z), the rider sits on top. */
+const BIKE = painted([
+  [0.025, 0.17, 0.17, 0, 0.085, 0.17, 0x222222],
+  [0.025, 0.17, 0.17, 0, 0.085, -0.17, 0x222222],
+  [0.03, 0.03, 0.34, 0, 0.15, 0, 0xffffff],
+  [0.16, 0.025, 0.025, 0, 0.22, 0.14, 0x333333],
+]);
+const BIKES = [0xc62828, 0x1565c0, 0x2e7d32, 0x212121, 0xf9a825, 0x6a1b9a, 0x00838f];
 
 /** Several boxes merged into one geometry. */
 function boxes(parts: [number, number, number, number, number, number][]): THREE.BufferGeometry {
@@ -216,7 +299,9 @@ export class People {
     this.glasses = new Layer(GLASSES, capacity, 0xffffff, true);
     this.backpacks = new Layer(BACKPACK, capacity);
     this.umbrellas = new Layer(UMBRELLA, capacity);
-    for (const l of [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks, this.umbrellas]) this.group.add(l.mesh);
+    this.bikes = new Layer(BIKE, capacity);
+    (this.bikes.mesh.material as THREE.MeshLambertMaterial).vertexColors = true;
+    for (const l of [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks, this.umbrellas, this.bikes]) this.group.add(l.mesh);
     for (const im of [...this.hair, this.eyes, this.arms, this.shoes]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false;
@@ -273,9 +358,70 @@ export class People {
   private policeLights!: THREE.InstancedMesh;
 
   /** Police patrol legs of a region (from the worker, every tick). */
-  setPatrols(region: number, legs: Uint32Array, buses?: Uint32Array) {
+  setPatrols(region: number, legs: Uint32Array, buses?: Uint32Array, service?: Uint32Array) {
     this.patrols.set(region, legs);
     if (buses) this.buses.set(region, buses);
+    if (service) this.service.set(region, service);
+  }
+  private service = new Map<number, Uint32Array>();
+  private serviceMeshes: THREE.InstancedMesh[] = [];
+  private serviceLights!: THREE.InstancedMesh;
+  private bikes!: Layer;
+
+  private makeService() {
+    this.serviceMeshes = SERVICE_GEOMETRY.map((g) => new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), 64));
+    this.serviceLights = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.06, 0.1).translate(0, 0.63, 0.32), new THREE.MeshBasicMaterial({ color: 0xffffff }), 16);
+    for (const im of [...this.serviceMeshes, this.serviceLights]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false;
+      im.count = 0;
+      this.group.add(im);
+    }
+    this.serviceMeshes[0].setColorAt(0, new THREE.Color(0xffffff));
+    this.serviceLights.setColorAt(0, new THREE.Color(0xffffff));
+  }
+
+  /** Vans, rubbish lorries, taxis and ambulances along their legs. */
+  private updateService(t: number, realMs: number) {
+    if (!this.serviceMeshes.length) this.makeService();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const one = new THREE.Vector3(1, 1, 1);
+    const col = new THREE.Color();
+    const n = [0, 0, 0, 0];
+    let lights = 0;
+    for (const reg of this.regions) {
+      const legs = this.service.get(reg.id);
+      if (!legs) continue;
+      for (let i = 0; i + SERVICE_STRIDE - 1 < legs.length; i += SERVICE_STRIDE) {
+        const [from, to, dep, arr, kind] = [legs[i], legs[i + 1], legs[i + 2], legs[i + 3], legs[i + 4]];
+        if (t < dep || t > arr + 1) continue;
+        const rt = this.routes.get(`${reg.id}/${routeKey(from, to, true)}`);
+        if (!rt) continue;
+        const type = Math.min(3, kind);
+        if (n[type] >= 64) continue;
+        const f = Math.min(1, Math.max(0, (t - dep) / Math.max(1, arr - dep)));
+        q.setFromAxisAngle(up, this.along(rt, f, 0.2, pos));
+        m.compose(pos, q, one);
+        const im = this.serviceMeshes[type];
+        if (type === 0) im.setColorAt(n[0], col.setHex(COMPANIES[Math.floor(hash(from, 70) * COMPANIES.length)]));
+        im.setMatrixAt(n[type]++, m);
+        if (kind === SERVICE_AMBULANCE && lights < 16) {
+          this.serviceLights.setMatrixAt(lights, m);
+          this.serviceLights.setColorAt(lights++, col.setHex(Math.floor(realMs / 250 + i) % 2 === 0 ? 0xe53935 : 0x1e88e5));
+        }
+      }
+    }
+    this.serviceMeshes.forEach((im, k) => {
+      im.count = n[k];
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    });
+    this.serviceLights.count = lights;
+    this.serviceLights.instanceMatrix.needsUpdate = true;
+    if (this.serviceLights.instanceColor) this.serviceLights.instanceColor.needsUpdate = true;
   }
   private buses = new Map<number, Uint32Array>();
   private carWheels!: THREE.InstancedMesh;
@@ -472,7 +618,10 @@ export class People {
     const showDetail = zoom >= 2;
     const hairN = [0, 0, 0];
     let nd = 0;
-    const layers = [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks, this.umbrellas];
+    const layers = [this.skirts, this.shorts, this.coats, ...this.hats, this.glasses, this.backpacks, this.umbrellas, this.bikes];
+    // Bicycles stay at home in the rain and the snow.
+    const dry = (this.weather?.rain ?? 0) < 0.05 && (this.weather?.snow ?? 0) < 0.05 && (this.weather?.cover ?? 0) < 0.3;
+    const local = new THREE.Matrix4();
     const temp = this.weather?.temp ?? 15;
     const raining = (this.weather?.rain ?? 0) > 0.08;
     const sunny = (this.weather?.cloud ?? 0.3) < 0.4 && temp > 15;
@@ -540,9 +689,12 @@ export class People {
           if (ci >= this.carOwner.length) continue;
           q.setFromAxisAngle(up, yaw);
           m.compose(pos, q, s.set(1, 1, 1));
-          this.cars.setMatrixAt(ci, m);
-          this.cabins.setMatrixAt(ci, m);
-          this.carWheels.setMatrixAt(ci, m);
+          // A car model per person: saloon, hatchback, SUV or minivan.
+          const ch = hash(id, 61);
+          const shape = CAR_SHAPES[ch < 0.45 ? 0 : ch < 0.7 ? 1 : ch < 0.9 ? 2 : 3];
+          this.cars.setMatrixAt(ci, local.multiplyMatrices(m, shape[0]));
+          this.cabins.setMatrixAt(ci, local.multiplyMatrices(m, shape[1]));
+          this.carWheels.setMatrixAt(ci, local.multiplyMatrices(m, shape[2]));
           this.cars.setColorAt(ci, col.setHex(CARS[seed % CARS.length]));
           this.carOwner[ci++] = key;
           continue;
@@ -550,7 +702,13 @@ export class People {
         if (ni >= this.capacity) continue;
         // Indoors, figures fit under the next floor (a storey is lower than a person).
         const scale = (age < 6 ? 0.55 : age < 13 ? 0.72 : age < 16 ? 0.88 : 1) * (indoor ? 0.6 : 1);
-        if (walking) pos.y += Math.abs(Math.sin(realMs / 110 + id)) * 0.04;
+        // Some people cycle instead of walking (on dry days): a bike under them.
+        const cycling = walking && dry && age >= 12 && age <= 70 && hash(id, 62) < 0.2;
+        if (cycling) {
+          q.setFromAxisAngle(up, yaw);
+          if (!far && zoom >= 1.3) this.bikes.add(m.compose(pos, q, s.set(scale, scale, scale)), BIKES[Math.floor(hash(id, 63) * BIKES.length)]);
+          pos.y += 0.13 * scale;
+        } else if (walking) pos.y += Math.abs(Math.sin(realMs / 110 + id)) * 0.04;
         if (pose === 2) {
           q.setFromAxisAngle(up, yaw).multiply(lying);
           pos.y += 0.2;
@@ -658,6 +816,7 @@ export class People {
     if (this.furniture.instanceColor) this.furniture.instanceColor.needsUpdate = true;
     this.updatePolice(t, realMs);
     this.updateBuses(t);
+    this.updateService(t, realMs);
     this.points.visible = far;
     this.points.geometry.setDrawRange(0, pi);
     (this.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
