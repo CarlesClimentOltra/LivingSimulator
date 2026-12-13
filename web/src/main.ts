@@ -66,7 +66,7 @@ worker.onmessage = (ev: MessageEvent<FromWorker>) => {
         city?.setOccupancy(ri, r.occupancy);
         city?.setSites(ri, r.sites);
         city?.setIncidents(ri, r.incidents, r.tick);
-        people?.setPatrols(r.id, r.patrols, r.buses);
+        people?.setPatrols(r.id, r.patrols, r.buses, r.service);
         simTick = r.tick;
       }
       catchingUp = m.catchingUp;
@@ -127,6 +127,8 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
   stage.scene.add(people.group);
   stage.scene.add(marker);
   stage.scene.add(precipitation.group);
+  // `?debug`: the renderer objects on window, for the console.
+  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { ls: { stage, city, people } });
   focusRegion(m.regions.some((r) => r.id === hashTown) ? hashTown : m.regions[0].id);
   // "#view=x,z,zoom" puts the camera somewhere exact (screenshots, links to a place).
   const view = new URLSearchParams(location.hash.slice(1)).get('view')?.split(',').map(Number);

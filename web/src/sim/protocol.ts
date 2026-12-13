@@ -76,6 +76,8 @@ export interface RegionDynamic {
   patrols: Uint32Array;
   /** Bus legs (same layout), once the town has electric buses. */
   buses: Uint32Array;
+  /** Service vehicles: from, to, depart, arrive, kind (see SERVICE_*). */
+  service: Uint32Array;
 }
 
 export type ToWorker =
@@ -124,6 +126,13 @@ export const SITE_STRIDE = 5;
 /** Incident layout: building, crime, tick, status (0 open … 6 unsolved). */
 export const INCIDENT_STRIDE = 4;
 export const PATROL_STRIDE = 4;
+export const SERVICE_STRIDE = 5;
+export const SERVICE_VAN = 0;
+export const SERVICE_GARBAGE = 1;
+export const SERVICE_TAXI = 2;
+/** Ambulance on an emergency (lights on) / driving back quietly. */
+export const SERVICE_AMBULANCE = 3;
+export const SERVICE_AMBULANCE_QUIET = 4;
 export const NONE = 0xffffffff;
 
 export function routeKey(from: number, to: number, car: boolean): string {

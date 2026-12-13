@@ -378,6 +378,11 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   and sunglasses on hot days. The clock shows an icon and the temperature. Rendering only
   for now: the simulation does not react to the weather yet. `?weather=clear|rain|snow`
   and `?doy=N` force it for screenshots.
+- **More vehicles.** Private cars come as saloons, hatchbacks, SUVs and minivans; some
+  people cycle instead of walking on dry days. Cosmetic service vehicles (like the police
+  patrols, worked out in the browser): delivery vans between warehouses and shops in the
+  daytime, rubbish lorries in the early morning, taxis, and ambulances that leave the
+  hospital with their lights on. `?debug` puts the renderer objects on `window.ls`.
 
 ## Continuous tracks (all phases)
 
