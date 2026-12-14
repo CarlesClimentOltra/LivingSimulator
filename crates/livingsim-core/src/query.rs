@@ -1,12 +1,14 @@
 //! Read-only views for the UI (person card, stats, newspaper). Text is produced here from
 //! the compact state and the templates in `data/journal.ron`. Nothing here mutates state.
 
-use crate::agents::{flags, AgentId, ACT_AWAY, ACT_FREE_SLOT, ACT_TRAVEL};
+use crate::agents::{flags, traits, AgentId, ACT_AWAY, ACT_FREE_SLOT, ACT_TRAVEL};
 use crate::buildings::BuildingId;
 use crate::catalog::{catalog, content};
 use crate::region::Region;
 use crate::roads::NONE;
-use crate::time::{age_years, date, Tick, MONTH_NAMES, WEEKDAY_NAMES};
+use crate::time::{
+    age_years, date, Tick, MONTH_NAMES, TICKS_PER_DAY, TICKS_PER_YEAR, WEEKDAY_NAMES,
+};
 use livingsim_content::{JournalKind, Need, NewsKind};
 use serde::Serialize;
 
@@ -56,6 +58,22 @@ pub struct AgentCard {
     pub health: String,
     /// Extra life situation: pregnancy, parental leave, commuting, adoption…
     pub notes: Vec<String>,
+    /// "March 3".
+    pub birthday: String,
+    /// Personality: (trait, 0..=15).
+    pub traits: Vec<(String, u8)>,
+    pub friends: Vec<Relative>,
+    /// The usual week: 7 strings (Monday first) of 48 half hours, 'S' asleep, 'W' work or
+    /// school, '.' free time.
+    pub week: Vec<String>,
+    /// Pay per shift of their profession (0 without a job here).
+    pub wage_per_shift_cents: i64,
+    /// Expected monthly pay (shifts in a usual month × pay per shift).
+    pub income_month_cents: i64,
+    /// Savings of the town's adult residents: minimum, deciles, maximum (11 values).
+    pub town_wealth: Vec<i64>,
+    /// Share of the town's adults with less money (0..=100).
+    pub wealth_percentile: u8,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -657,6 +675,121 @@ impl Region {
         {
             notes.push("Waiting for a family to adopt them".to_string());
         }
+        // Birthday: the day of the year they were born on.
+        let birth_day = (self.agents.birth[i] + crate::time::START_MINUTE as i64)
+            .div_euclid(TICKS_PER_DAY as i64)
+            .rem_euclid((TICKS_PER_YEAR / TICKS_PER_DAY as u64) as i64)
+            as Tick;
+        let bd = date(birth_day * TICKS_PER_DAY);
+        let birthday = format!("{} {}", MONTH_NAMES[bd.month as usize - 1], bd.day);
+        let trait_names = [
+            "Sociable",
+            "Active",
+            "Homebody",
+            "Thrifty",
+            "Night owl",
+            "Punctual",
+            "Temper",
+            "Honest",
+        ];
+        let tr = self.agents.traits[i];
+        let traits = trait_names
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (n.to_string(), traits::get(tr, k as u32) as u8))
+            .collect();
+        let friends = d.friends.get(i).map_or(Vec::new(), |fs| {
+            fs.iter()
+                .filter(|&&f| f != NONE && (f as usize) < self.agents.len() && self.agents.alive(f))
+                .map(|&f| Relative {
+                    id: f,
+                    name: self.full_name(f),
+                    relation: "friend".into(),
+                    age: age_years(self.agents.birth[f as usize], t),
+                })
+                .collect()
+        });
+        // The usual week from the agenda: obligations and the preferred sleep.
+        let def = &c.schedules[sched as usize];
+        let mut week = Vec::with_capacity(7);
+        let mut shifts_per_week = 0;
+        let mut grid = [[b'.'; 48]; 7];
+        let paint =
+            |day: usize, span: livingsim_content::DaySpan, ch: u8, grid: &mut [[u8; 48]; 7]| {
+                let (s, e) = (span.start as usize / 30, span.end as usize / 30);
+                let mut k = s;
+                let mut d = day;
+                let mut guard = 0;
+                while (k != e || guard == 0) && guard < 48 {
+                    if grid[d][k] == b'.' || ch == b'W' {
+                        grid[d][k] = ch;
+                    }
+                    k += 1;
+                    if k == 48 {
+                        k = 0;
+                        d = (d + 1) % 7;
+                    }
+                    guard += 1;
+                }
+            };
+        for day in 0..7usize {
+            let busy = def.blocks.iter().any(|b| b.days.contains(day as u8));
+            if busy {
+                shifts_per_week += 1;
+            }
+            for b in def.blocks.iter().filter(|b| b.days.contains(day as u8)) {
+                paint(day, b.span, b'W', &mut grid);
+            }
+        }
+        // Each morning's sleep: the agenda's on days with obligations, the free-day one
+        // otherwise. A span starting in the evening began the night before.
+        let busy = |d: usize| def.blocks.iter().any(|b| b.days.contains((d % 7) as u8));
+        for day in 0..7usize {
+            let sleep = if busy(day) {
+                def.sleep
+            } else {
+                def.sleep_free_day
+            };
+            let from = if sleep.start >= 12 * 60 {
+                (day + 6) % 7
+            } else {
+                day
+            };
+            paint(from, sleep, b'S', &mut grid);
+        }
+        for row in grid.iter() {
+            week.push(String::from_utf8_lossy(row).into_owned());
+        }
+        let wage_per_shift_cents = if prof != u16::MAX && work != NONE {
+            c.professions[prof as usize].wage_per_shift_cents
+        } else {
+            0
+        };
+        let income_month_cents = wage_per_shift_cents * shifts_per_week * 30 / 7;
+        let mut wealth: Vec<i64> = (0..self.agents.len())
+            .filter(|&k| {
+                let k = k as u32;
+                self.agents.alive(k)
+                    && !self.agents.is_visitor(k)
+                    && age_years(self.agents.birth[k as usize], t) >= 18
+            })
+            .map(|k| self.agents.money[k])
+            .collect();
+        wealth.sort_unstable();
+        let town_wealth = if wealth.is_empty() {
+            Vec::new()
+        } else {
+            (0..=10)
+                .map(|q| wealth[(wealth.len() - 1) * q / 10])
+                .collect()
+        };
+        let mine = self.agents.money[i];
+        let below = wealth.partition_point(|&m| m < mine);
+        let wealth_percentile = if wealth.is_empty() {
+            0
+        } else {
+            (below * 100 / wealth.len()) as u8
+        };
         Some(AgentCard {
             id: a,
             region: self.id,
@@ -692,6 +825,14 @@ impl Region {
             relationship,
             health,
             notes,
+            birthday,
+            traits,
+            friends,
+            week,
+            wage_per_shift_cents,
+            income_month_cents,
+            town_wealth,
+            wealth_percentile,
         })
     }
 

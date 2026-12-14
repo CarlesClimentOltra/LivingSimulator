@@ -383,6 +383,12 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   patrols, worked out in the browser): delivery vans between warehouses and shops in the
   daytime, rubbish lorries in the early morning, taxis, and ambulances that leave the
   hospital with their lights on. `?debug` puts the renderer objects on `window.ls`.
+- **Full profile.** Clicking someone opens a large window with everything about them:
+  a pixel portrait, facts, money (savings, pay, rent, where they stand among the town's
+  adults), needs with sparklines while you watch, a personality radar, their usual week
+  (asleep / work or school / free, with a marker for now), family by generation,
+  friends and the diary. The card gains birthday, traits, friends, the week grid, pay
+  and the town's savings deciles (read-only queries; the state is unchanged).
 
 ## Continuous tracks (all phases)
 
