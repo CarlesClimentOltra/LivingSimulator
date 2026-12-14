@@ -389,6 +389,11 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   (asleep / work or school / free, with a marker for now), family by generation,
   friends and the diary. The card gains birthday, traits, friends, the week grid, pay
   and the town's savings deciles (read-only queries; the state is unchanged).
+- **Settings and languages.** A ⚙ menu in the top bar, for now with the interface
+  language (English, Español; remembered in the browser, `?lang=es` forces one). The
+  core keeps writing English: `web/src/i18n` translates interface strings and matches
+  the texts the simulation produces (diary, news, names of places, activities) back to
+  the templates in `/data`, so a new language is one dictionary file (`i18n/es.ts`).
 
 ## Continuous tracks (all phases)
 

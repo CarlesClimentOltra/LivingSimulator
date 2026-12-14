@@ -4,6 +4,7 @@
 import type { Appearance } from '../render/people';
 import { date } from '../sim/time';
 import { h, money, type AgentCard } from './panels';
+import { t, tc, gendered } from '../i18n';
 
 /** One sample of someone's needs and money, taken while their card or profile is open. */
 export interface Sample {
@@ -73,7 +74,7 @@ function portrait(a: Appearance | null): HTMLCanvasElement {
 }
 
 function card(title: string, cls: string, ...body: (Node | null)[]): HTMLElement {
-  return h('section', { class: `pcard ${cls}` }, h('h3', {}, title), ...body.filter((x): x is Node => x !== null));
+  return h('section', { class: `pcard ${cls}` }, h('h3', {}, t(title)), ...body.filter((x): x is Node => x !== null));
 }
 
 /** Needs as bars, each with a sparkline of the samples taken so far. */
@@ -88,7 +89,7 @@ function needsChart(c: AgentCard, history: Sample[]): HTMLElement {
       return h(
         'div',
         { class: 'pneed' },
-        h('span', { class: 'need-label' }, name),
+        h('span', { class: 'need-label' }, tc(name)),
         h('div', { class: 'need-bar' }, h('div', { class: `need-fill ${cls}`, style: `width:${pct}%` })),
         h('span', { class: 'need-val' }, `${pct}`),
         pts.length > 1 ? sparkline(pts, 0, 100, 70, 18) : h('span', {}),
@@ -123,7 +124,7 @@ function radar(traits: [string, number][]): HTMLElement {
     const [x, y] = at(k, R);
     svg.append(s('line', { x1: C, y1: C, x2: x, y2: y, class: 'grid' }));
     const [lx, ly] = at(k, R + 18);
-    svg.append(s('text', { x: lx, y: ly + 4, 'text-anchor': Math.abs(lx - C) < 8 ? 'middle' : lx > C ? 'start' : 'end' }, `${name} ${v}`));
+    svg.append(s('text', { x: lx, y: ly + 4, 'text-anchor': Math.abs(lx - C) < 8 ? 'middle' : lx > C ? 'start' : 'end' }, `${tc(name)} ${v}`));
   });
   svg.append(s('polygon', { points: traits.map(([, v], k) => at(k, (R * Math.max(0.5, v)) / 15).join(',')).join(' '), class: 'shape' }));
   const wrap = h('div', { class: 'pradar-wrap' });
@@ -142,7 +143,7 @@ function weekChart(week: string[], tick: number): HTMLElement {
   for (const hr of [0, 6, 12, 18, 24]) svg.append(s('text', { x: L + hr * 2 * cw, y: 11, 'text-anchor': 'middle' }, `${hr}h`));
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   week.forEach((row, d) => {
-    svg.append(s('text', { x: 0, y: 18 + d * rh + 11 }, days[d]));
+    svg.append(s('text', { x: 0, y: 18 + d * rh + 11 }, t(days[d])));
     for (let k = 0; k < 48; k++) {
       const ch = row[k];
       svg.append(s('rect', { x: L + k * cw, y: 18 + d * rh, width: cw - 1, height: rh - 2, rx: 1.5, class: ch === 'S' ? 'sleep' : ch === 'W' ? 'work' : 'free' }));
@@ -153,7 +154,7 @@ function weekChart(week: string[], tick: number): HTMLElement {
   svg.append(s('rect', { x: x - 1, y: 18 + now.weekday * rh - 2, width: 3, height: rh + 2, class: 'now' }));
   const wrap = h('div', { class: 'pweek-wrap' });
   wrap.append(svg);
-  wrap.append(h('div', { class: 'plegend' }, h('i', { class: 'sleep' }), 'Asleep ', h('i', { class: 'work' }), 'Work / school ', h('i', { class: 'free' }), 'Free time ', h('i', { class: 'now' }), 'Now'));
+  wrap.append(h('div', { class: 'plegend' }, h('i', { class: 'sleep' }), `${t('Asleep')} `, h('i', { class: 'work' }), `${t('Work / school')} `, h('i', { class: 'free' }), `${t('Free time')} `, h('i', { class: 'now' }), t('Now')));
   return wrap;
 }
 
@@ -169,7 +170,7 @@ function wealthStrip(c: AgentCard): HTMLElement | null {
   const x = (c.wealth_percentile / 100) * W;
   svg.append(s('path', { d: `M${x - 6},4 L${x + 6},4 L${x},13 Z`, class: 'marker' }));
   svg.append(s('text', { x: 0, y: 44 }, money(q[0], 0)));
-  svg.append(s('text', { x: W / 2, y: 44, 'text-anchor': 'middle' }, `median ${money(q[5], 0)}`));
+  svg.append(s('text', { x: W / 2, y: 44, 'text-anchor': 'middle' }, t('median {m}', { m: money(q[5], 0) })));
   svg.append(s('text', { x: W, y: 44, 'text-anchor': 'end' }, money(q[10], 0)));
   const wrap = h('div', {});
   wrap.append(svg);
@@ -186,7 +187,7 @@ function moneyBars(c: AgentCard): HTMLElement {
     'div',
     { class: 'pbars' },
     ...rows.map(([label, v, cls]) =>
-      h('div', { class: 'pbar' }, h('span', {}, label), h('div', { class: 'need-bar' }, h('div', { class: `pfill ${cls}`, style: `width:${(v / max) * 100}%` })), h('span', { class: 'need-val' }, money(v, 0))),
+      h('div', { class: 'pbar' }, h('span', {}, t(label)), h('div', { class: 'need-bar' }, h('div', { class: `pfill ${cls}`, style: `width:${(v / max) * 100}%` })), h('span', { class: 'need-val' }, money(v, 0))),
     ),
   );
 }
@@ -200,27 +201,27 @@ const GENERATIONS: [string, string[]][] = [
 ];
 
 function personChip(r: { id: number; name: string; relation: string; age: number }, onPerson: (id: number) => void): HTMLElement {
-  const b = h('button', { class: 'pchip' }, h('b', {}, r.name), h('span', { class: 'muted' }, ` ${r.relation}, ${r.age}`));
+  const b = h('button', { class: 'pchip' }, h('b', {}, r.name), h('span', { class: 'muted' }, ` ${tc(r.relation)}, ${r.age}`));
   b.addEventListener('click', () => onPerson(r.id));
   return b;
 }
 
 function familyTree(c: AgentCard, onPerson: (id: number) => void): HTMLElement {
-  if (!c.family.length) return h('p', { class: 'muted' }, c.visitor ? 'Their family lives in another town.' : 'No family in town.');
+  if (!c.family.length) return h('p', { class: 'muted' }, t(c.visitor ? 'Their family lives in another town.' : 'No family in town.'));
   const rows: HTMLElement[] = [];
   for (const [label, rels] of GENERATIONS) {
     const people = c.family.filter((r) => rels.includes(r.relation));
-    const me = label.startsWith('Partner') ? h('span', { class: 'pchip me' }, h('b', {}, c.name.split(' ')[0]), h('span', { class: 'muted' }, ' (them)')) : null;
+    const me = label.startsWith('Partner') ? h('span', { class: 'pchip me' }, h('b', {}, c.name.split(' ')[0]), h('span', { class: 'muted' }, t(' (them)'))) : null;
     if (!people.length && !me) continue;
-    rows.push(h('div', { class: 'pgen' }, h('div', { class: 'pgen-label' }, label), h('div', { class: 'pgen-people' }, me, ...people.map((r) => personChip(r, onPerson)))));
+    rows.push(h('div', { class: 'pgen' }, h('div', { class: 'pgen-label' }, t(label)), h('div', { class: 'pgen-people' }, me, ...people.map((r) => personChip(r, onPerson)))));
   }
   return h('div', { class: 'ptree' }, ...rows);
 }
 
 export function renderProfile(el: HTMLElement, c: AgentCard, look: Appearance | null, history: Sample[], tick: number, following: boolean, act: ProfileActions) {
-  const follow = h('button', { class: following ? 'btn active' : 'btn' }, following ? 'Following' : 'Follow on the map');
+  const follow = h('button', { class: following ? 'btn active' : 'btn' }, t(following ? 'Following' : 'Follow on the map'));
   follow.addEventListener('click', act.onFollow);
-  const close = h('button', { class: 'btn icon', 'aria-label': 'Close' }, '✕');
+  const close = h('button', { class: 'btn icon', 'aria-label': t('Close') }, '✕');
   close.addEventListener('click', act.onClose);
   const money0 = history.length > 1 ? history[0].money : null;
   const moneyValues = history.map((x) => x.money);
@@ -234,13 +235,13 @@ export function renderProfile(el: HTMLElement, c: AgentCard, look: Appearance | 
         'div',
         { class: 'pid' },
         h('h2', {}, c.name),
-        h('div', { class: 'muted' }, `${c.age} years old · born ${c.birthday} · ${c.female ? 'woman' : 'man'}${c.visitor ? ' · visitor' : ''}`),
-        h('div', { class: 'pocc' }, c.occupation, c.workplace !== '—' ? h('span', { class: 'muted' }, ` at ${c.workplace}`) : null),
-        h('p', { class: 'doing' }, h('b', {}, 'Now: '), c.doing, c.place && c.place !== 'on the road' ? h('span', { class: 'muted' }, ` · ${c.place}`) : null),
+        h('div', { class: 'muted' }, `${t('{age} years old', { age: c.age })} · ${t('born {d}', { d: tc(c.birthday) })} · ${t(c.female ? 'woman' : 'man')}${c.visitor ? ` · ${t('visitor')}` : ''}`),
+        h('div', { class: 'pocc' }, gendered(tc(c.occupation), c.female), c.workplace !== '—' ? h('span', { class: 'muted' }, t(' at {p}', { p: tc(c.workplace) })) : null),
+        h('p', { class: 'doing' }, h('b', {}, t('Now: ')), gendered(tc(c.doing), c.female), c.place && c.place !== 'on the road' ? h('span', { class: 'muted' }, ` · ${tc(c.place)}`) : null),
       ),
       h('div', { class: 'pactions' }, follow, close),
     ),
-    ...(c.notes.length ? [h('p', { class: 'notes' }, ...c.notes.map((n) => h('span', { class: 'chip' }, n)))] : []),
+    ...(c.notes.length ? [h('p', { class: 'notes' }, ...c.notes.map((n) => h('span', { class: 'chip' }, gendered(tc(n), c.female))))] : []),
     h(
       'div',
       { class: 'pgrid' },
@@ -250,14 +251,14 @@ export function renderProfile(el: HTMLElement, c: AgentCard, look: Appearance | 
         h(
           'dl',
           { class: 'facts' },
-          h('dt', {}, 'Home'), h('dd', {}, c.home),
-          h('dt', {}, 'Housing'), h('dd', {}, c.housing + (c.rent_arrears > 0 ? ` (${c.rent_arrears} month${c.rent_arrears > 1 ? 's' : ''} behind)` : '')),
-          h('dt', {}, 'Relationship'), h('dd', {}, c.relationship),
-          h('dt', {}, 'Education'), h('dd', {}, c.education),
-          h('dt', {}, 'Health'), h('dd', { class: ill ? 'neg' : '' }, c.health),
-          h('dt', {}, 'Agenda'), h('dd', {}, c.schedule),
-          c.businesses.length ? h('dt', {}, 'Owns') : null,
-          c.businesses.length ? h('dd', {}, c.businesses.join(', ')) : null,
+          h('dt', {}, t('Home')), h('dd', {}, tc(c.home)),
+          h('dt', {}, t('Housing')), h('dd', {}, tc(c.housing) + (c.rent_arrears > 0 ? t(c.rent_arrears > 1 ? ' ({n} months behind)' : ' ({n} month behind)', { n: c.rent_arrears }) : '')),
+          h('dt', {}, t('Relationship')), h('dd', {}, gendered(tc(c.relationship), c.female)),
+          h('dt', {}, t('Education')), h('dd', {}, gendered(tc(c.education), c.female)),
+          h('dt', {}, t('Health')), h('dd', { class: ill ? 'neg' : '' }, gendered(tc(c.health), c.female)),
+          h('dt', {}, t('Agenda')), h('dd', {}, tc(c.schedule)),
+          c.businesses.length ? h('dt', {}, t('Owns')) : null,
+          c.businesses.length ? h('dd', {}, c.businesses.map(tc).join(', ')) : null,
         ),
       ),
       card(
@@ -266,21 +267,21 @@ export function renderProfile(el: HTMLElement, c: AgentCard, look: Appearance | 
         h(
           'div',
           { class: 'pbig' },
-          h('div', {}, h('div', { class: `pbig-v ${c.money_cents < 0 ? 'neg' : ''}` }, money(c.money_cents, 0)), h('div', { class: 'muted' }, 'savings')),
-          h('div', {}, h('div', { class: 'pbig-v' }, c.wage_per_shift_cents ? money(c.wage_per_shift_cents, 0) : '—'), h('div', { class: 'muted' }, 'pay per shift')),
-          money0 !== null ? h('div', {}, h('div', { class: `pbig-v ${c.money_cents - money0 < 0 ? 'neg' : 'pos'}` }, `${c.money_cents - money0 >= 0 ? '+' : ''}${money(c.money_cents - money0, 0)}`), h('div', { class: 'muted' }, 'since you opened it')) : null,
+          h('div', {}, h('div', { class: `pbig-v ${c.money_cents < 0 ? 'neg' : ''}` }, money(c.money_cents, 0)), h('div', { class: 'muted' }, t('savings'))),
+          h('div', {}, h('div', { class: 'pbig-v' }, c.wage_per_shift_cents ? money(c.wage_per_shift_cents, 0) : '—'), h('div', { class: 'muted' }, t('pay per shift'))),
+          money0 !== null ? h('div', {}, h('div', { class: `pbig-v ${c.money_cents - money0 < 0 ? 'neg' : 'pos'}` }, `${c.money_cents - money0 >= 0 ? '+' : ''}${money(c.money_cents - money0, 0)}`), h('div', { class: 'muted' }, t('since you opened it'))) : null,
         ),
         moneyBars(c),
-        moneyValues.length > 1 ? h('div', { class: 'pspark-row' }, h('span', { class: 'muted' }, 'Savings while watching '), sparkline(moneyValues, Math.min(...moneyValues), Math.max(...moneyValues) + 1, 160, 28)) : null,
-        h('h4', {}, `Richer than ${c.wealth_percentile}% of the adults in town`),
+        moneyValues.length > 1 ? h('div', { class: 'pspark-row' }, h('span', { class: 'muted' }, t('Savings while watching ')), sparkline(moneyValues, Math.min(...moneyValues), Math.max(...moneyValues) + 1, 160, 28)) : null,
+        h('h4', {}, t('Richer than {p}% of the adults in town', { p: c.wealth_percentile })),
         wealthStrip(c),
       ),
-      card('Needs', 'needs-card', needsChart(c, history), history.length < 2 ? h('p', { class: 'muted small' }, 'Keep this open to see how their needs change.') : null),
+      card('Needs', 'needs-card', needsChart(c, history), history.length < 2 ? h('p', { class: 'muted small' }, t('Keep this open to see how their needs change.')) : null),
       card('Personality', 'radar-card', radar(c.traits)),
       card('A usual week', 'week-card', weekChart(c.week, tick)),
       card('Family', 'family-card', familyTree(c, act.onPerson)),
-      card('Friends', 'friends-card', c.friends.length ? h('div', { class: 'pgen-people' }, ...c.friends.map((f) => personChip(f, act.onPerson))) : h('p', { class: 'muted' }, 'No close friends yet.')),
-      card('Diary', 'diary-card', c.journal.length ? h('ol', { class: 'ptimeline' }, ...c.journal.map((j) => h('li', {}, h('span', { class: 'when' }, j.when), h('span', {}, j.text)))) : h('p', { class: 'muted' }, 'Nothing written yet.')),
+      card('Friends', 'friends-card', c.friends.length ? h('div', { class: 'pgen-people' }, ...c.friends.map((f) => personChip(f, act.onPerson))) : h('p', { class: 'muted' }, t('No close friends yet.'))),
+      card('Diary', 'diary-card', c.journal.length ? h('ol', { class: 'ptimeline' }, ...c.journal.map((j) => h('li', {}, h('span', { class: 'when' }, tc(j.when)), h('span', {}, gendered(tc(j.text), c.female))))) : h('p', { class: 'muted' }, t('Nothing written yet.'))),
     ),
   );
 }
