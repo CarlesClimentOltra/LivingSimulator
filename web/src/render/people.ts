@@ -237,6 +237,41 @@ function hash(a: number, b = 0): number {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
+/** How someone looks (same rules as the 3D figure), for the portrait on their profile. */
+export interface Appearance {
+  skin: number;
+  shirt: number;
+  pants: number;
+  hair: number;
+  /** 0 short, 1 long, 2 ponytail. */
+  hairStyle: number;
+  bald: boolean;
+  glasses: boolean;
+  age: number;
+  female: boolean;
+}
+
+export function appearance(id: number, info: number): Appearance {
+  const age = (info >>> 8) & 0xff;
+  const seed = info >>> 16;
+  const female = (info & F_FEMALE) !== 0;
+  const r = hash(id, 32);
+  let hair = HAIR_COLOURS[Math.floor(hash(id, 34) * HAIR_COLOURS.length)];
+  if (age > 72) hair = 0xe9e5dc;
+  else if (age > 55 && hash(id, 35) < 0.6) hair = 0xa8a8a6;
+  return {
+    skin: SKINS[(seed >> 4) % SKINS.length],
+    shirt: SHIRTS[seed % SHIRTS.length],
+    pants: PANTS[Math.floor(hash(id, 31) * PANTS.length)],
+    hair,
+    hairStyle: female ? (r < 0.5 ? 1 : r < 0.8 ? 2 : 0) : r < 0.06 ? 1 : 0,
+    bald: !female && age > 45 && hash(id, 33) < 0.25,
+    glasses: age >= 8 && hash(id, 46) < (age > 45 ? 0.45 : 0.18),
+    age,
+    female,
+  };
+}
+
 export interface Pick {
   region: number;
   agent: number;

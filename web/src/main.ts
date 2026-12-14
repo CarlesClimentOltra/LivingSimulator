@@ -4,15 +4,16 @@
 import * as THREE from 'three';
 import './style.css';
 import { City, type Content } from './render/city';
-import { People } from './render/people';
+import { appearance, People } from './render/people';
 import { Stage } from './render/scene';
-import type { FromWorker, Manifest, RegionStatic, ToWorker } from './sim/protocol';
+import { AGENT_STRIDE, A_INFO, type FromWorker, type Manifest, type RegionStatic, type ToWorker } from './sim/protocol';
 import { formatClock, formatDate, tickAt } from './sim/time';
 import { weatherAt, weatherLabel } from './sim/weather';
 import { grassTint, Precipitation, WEATHER_UNIFORMS } from './render/weather';
 
 const precipitation = new Precipitation();
 import { h, renderAgentCard, renderBuildingCard, renderNews, renderStats, setSiteHandler, type AgentCard, type BuildingCard, type NewsLine, type Stats } from './ui/panels';
+import { renderProfile, type Sample } from './ui/profile';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -128,7 +129,7 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
   stage.scene.add(marker);
   stage.scene.add(precipitation.group);
   // `?debug`: the renderer objects on window, for the console.
-  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { ls: { stage, city, people } });
+  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { ls: { stage, city, people, openProfile } });
   focusRegion(m.regions.some((r) => r.id === hashTown) ? hashTown : m.regions[0].id);
   // "#view=x,z,zoom" puts the camera somewhere exact (screenshots, links to a place).
   const view = new URLSearchParams(location.hash.slice(1)).get('view')?.split(',').map(Number);
@@ -363,15 +364,75 @@ function updateLabels() {
 const marker = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.35, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffd54f }));
 marker.visible = false;
 
+// Samples of needs and money per person, taken while their card or profile is open
+// (the simulation keeps no history per person).
+const samples = new Map<string, Sample[]>();
+function record(card: AgentCard) {
+  const key = `${card.region}/${card.id}`;
+  const list = samples.get(key) ?? [];
+  if (!list.length || list[list.length - 1].tick !== simTick) {
+    list.push({ tick: simTick, needs: card.needs.map(([, v]) => v), money: card.money_cents });
+    if (list.length > 240) list.shift();
+  }
+  samples.set(key, list);
+  return list;
+}
+
 async function openAgent(region: number, agent: number) {
   selected = { region, agent };
   const card = await ask<AgentCard | null>({ type: 'card', region, agent });
   if (!card) return closeCard();
-  renderAgentCard($('card-body'), card, (id) => openAgent(region, id), following, () => {
-    following = !following;
-    openAgent(region, agent);
-  });
+  record(card);
+  renderAgentCard(
+    $('card-body'),
+    card,
+    (id) => openAgent(region, id),
+    following,
+    () => {
+      following = !following;
+      openAgent(region, agent);
+    },
+    () => openProfile(region, agent),
+  );
   $('card').classList.remove('hidden');
+}
+
+// The full profile: a large window over the map.
+const profile = h('div', { id: 'profile', class: 'hidden', role: 'dialog', 'aria-modal': 'true' }, h('div', { class: 'profile-box' }));
+document.body.append(profile);
+profile.addEventListener('click', (e) => {
+  if (e.target === profile) closeProfile();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !profile.classList.contains('hidden')) closeProfile();
+});
+function closeProfile() {
+  profile.classList.add('hidden');
+}
+async function openProfile(region: number, agent: number) {
+  const first = selected?.region !== region || selected?.agent !== agent || profile.classList.contains('hidden');
+  selected = { region, agent };
+  const card = await ask<AgentCard | null>({ type: 'card', region, agent });
+  if (!card) {
+    closeProfile();
+    return closeCard();
+  }
+  const ri = statics.findIndex((s) => s.info.id === region);
+  const arr = people?.agents(region);
+  const look = arr && ri >= 0 ? appearance(agent, arr[agent * AGENT_STRIDE + A_INFO]) : null;
+  const box = profile.firstElementChild as HTMLElement;
+  const scroll = box.scrollTop;
+  renderProfile(box, card, look, record(card), simTick, following, {
+    onPerson: (id) => openProfile(region, id),
+    onFollow: () => {
+      following = true;
+      closeProfile();
+      openAgent(region, agent);
+    },
+    onClose: closeProfile,
+  });
+  box.scrollTop = first ? 0 : scroll;
+  profile.classList.remove('hidden');
 }
 
 async function openBuilding(region: number, building: number) {
@@ -414,6 +475,7 @@ stage.renderer.domElement.addEventListener('click', (e) => {
   const p = people.pick(ray);
   if (p) {
     openAgent(p.region, p.agent);
+    openProfile(p.region, p.agent);
     return;
   }
   const hit = ray.intersectObject(city.bodies, false)[0];
@@ -430,7 +492,8 @@ stage.renderer.domElement.addEventListener('click', (e) => {
 });
 
 setInterval(() => {
-  if (selected && !$('card').classList.contains('hidden')) openAgent(selected.region, selected.agent);
+  if (selected && !profile.classList.contains('hidden')) openProfile(selected.region, selected.agent);
+  else if (selected && !$('card').classList.contains('hidden')) openAgent(selected.region, selected.agent);
 }, 2500);
 
 // ---------------------------------------------------------------- frame loop

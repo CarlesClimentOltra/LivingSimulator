@@ -25,6 +25,15 @@ export interface AgentCard {
   relationship: string;
   health: string;
   notes: string[];
+  birthday: string;
+  traits: [string, number][];
+  friends: { id: number; name: string; relation: string; age: number }[];
+  /** 7 rows (Monday first) of 48 half hours: 'S' asleep, 'W' work/school, '.' free. */
+  week: string[];
+  wage_per_shift_cents: number;
+  income_month_cents: number;
+  town_wealth: number[];
+  wealth_percentile: number;
 }
 
 export interface DemoSample {
@@ -262,7 +271,7 @@ function bar(label: string, value: number): HTMLElement {
   return h('div', { class: 'need' }, h('span', { class: 'need-label' }, label), h('div', { class: 'need-bar' }, h('div', { class: `need-fill ${cls}`, style: `width:${pct}%` })), h('span', { class: 'need-val' }, `${pct}`));
 }
 
-export function renderAgentCard(el: HTMLElement, c: AgentCard, onRelative: (id: number) => void, following: boolean, onFollow: () => void) {
+export function renderAgentCard(el: HTMLElement, c: AgentCard, onRelative: (id: number) => void, following: boolean, onFollow: () => void, onDetails?: () => void) {
   const fam = c.family.length
     ? h(
         'ul',
@@ -279,8 +288,11 @@ export function renderAgentCard(el: HTMLElement, c: AgentCard, onRelative: (id: 
     : h('p', { class: 'muted' }, c.visitor ? 'Family lives in another town.' : 'Lives alone.');
   const follow = h('button', { class: following ? 'btn active' : 'btn' }, following ? 'Following' : 'Follow');
   follow.addEventListener('click', onFollow);
+  const details = onDetails ? h('button', { class: 'btn primary wide' }, 'Full profile ›') : null;
+  details?.addEventListener('click', onDetails!);
   el.replaceChildren(
     h('div', { class: 'card-head' }, h('div', { class: `avatar ${c.female ? 'f' : 'm'}` }, c.name.slice(0, 1)), h('div', {}, h('h2', {}, c.name), h('div', { class: 'muted' }, `${c.age} years · ${c.occupation}`)), follow),
+    ...(details ? [details] : []),
     h('p', { class: 'doing' }, h('b', {}, 'Now: '), `${c.doing}`, c.place && c.place !== 'on the road' ? h('span', { class: 'muted' }, ` · ${c.place}`) : null),
     h(
       'dl',
