@@ -7,7 +7,12 @@ import { City, type Content } from './render/city';
 import { appearance, People } from './render/people';
 import { Stage } from './render/scene';
 import { AGENT_STRIDE, A_INFO, type FromWorker, type Manifest, type RegionStatic, type ToWorker } from './sim/protocol';
-import { formatClock, formatDate, tickAt } from './sim/time';
+import { date, formatClock, MONTHS, tickAt, WEEKDAYS } from './sim/time';
+import { getLang, LANGS, num, onLang, setLang, t, tc, type Lang } from './i18n';
+import * as es from './i18n/es';
+
+/** `t` is shadowed by the time inside frame(). */
+const tr = t;
 import { weatherAt, weatherLabel } from './sim/weather';
 import { grassTint, Precipitation, WEATHER_UNIFORMS } from './render/weather';
 
@@ -43,11 +48,14 @@ function ask<T>(msg: DistributiveOmit<Request, 'req'>): Promise<T> {
   });
 }
 
+/** The last notice from the worker, in English (re-translated when the language changes). */
+let notice = '';
+
 worker.onmessage = (ev: MessageEvent<FromWorker>) => {
   const m = ev.data;
   switch (m.type) {
     case 'progress': {
-      $('load-label').textContent = m.label;
+      $('load-label').textContent = tc(m.label);
       ($('load-bar').firstElementChild as HTMLElement).style.width = `${Math.round((m.done / Math.max(1, m.total)) * 100)}%`;
       break;
     }
@@ -56,7 +64,7 @@ worker.onmessage = (ev: MessageEvent<FromWorker>) => {
         onReady(m.manifest, JSON.parse(m.content), m.regions);
       } catch (e) {
         console.error('onReady failed', e);
-        $('load-label').textContent = `Could not start the renderer: ${e}`;
+        $('load-label').textContent = t('Could not start the renderer: {e}', { e: String(e) });
       }
       break;
     case 'tick':
@@ -90,7 +98,8 @@ worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       refreshSide();
       break;
     case 'busy':
-      $('notice').textContent = m.message ?? '';
+      notice = m.message ?? '';
+      $('notice').textContent = tc(notice);
       $('notice').classList.toggle('hidden', !m.message);
       break;
     case 'reply':
@@ -98,16 +107,17 @@ worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       pending.delete(m.req);
       break;
     case 'status':
-      $('notice').textContent = m.message;
+      notice = m.message;
+      $('notice').textContent = tc(notice);
       $('notice').classList.toggle('hidden', !m.stalled);
       break;
     case 'reload':
-      $('load-label').textContent = `${m.reason} Reloading…`;
+      $('load-label').textContent = t('{reason} Reloading…', { reason: tc(m.reason) });
       setTimeout(() => location.reload(), 4000);
       break;
     case 'error':
       console.error(m.message);
-      $('load-label').textContent = `Something went wrong: ${m.message}`;
+      $('load-label').textContent = t('Something went wrong: {e}', { e: m.message });
       break;
   }
 };
@@ -184,7 +194,7 @@ function buildRegionButtons() {
     for (const r of [...towns].sort((a, b) => b.population - a.population)) {
       const o = document.createElement('option');
       o.value = String(r.id);
-      o.textContent = `${r.name} (${r.population.toLocaleString('en-US')})`;
+      o.textContent = `${r.name} (${num(r.population)})`;
       sel.append(o);
     }
     sel.value = String(activeId);
@@ -193,7 +203,7 @@ function buildRegionButtons() {
   }
   const world = document.createElement('button');
   world.className = 'btn';
-  world.textContent = 'World';
+  world.textContent = t('World');
   world.addEventListener('click', () => {
     const rs = manifest.regions;
     const minX = Math.min(...rs.map((r) => r.origin[0]));
@@ -228,7 +238,7 @@ async function refreshSide() {
   const region = activeId;
   const name = manifest.regions.find((x) => x.id === activeId)?.name ?? '';
   if (!r?.live) {
-    $('side-body').replaceChildren(h('h2', {}, name), h('p', { class: 'muted' }, 'Loading this town…'));
+    $('side-body').replaceChildren(h('h2', {}, name), h('p', { class: 'muted' }, t('Loading this town…')));
     return;
   }
   if (sideTab === 'stats') {
@@ -255,10 +265,10 @@ function buildLabels() {
       'button',
       { class: 'town-label' },
       h('strong', {}, m.name),
-      h('span', {}, `${m.population.toLocaleString('en-US')} people`),
-      sum ? h('span', { class: 'muted' }, `${(sum.unemployment_permille / 10).toFixed(1)}% unemployed · ${sum.under_construction} building sites`) : null,
-      sum?.technologies ? h('span', { class: 'muted' }, `${sum.technologies} new technologies`) : null,
-      parent ? h('span', { class: 'muted' }, `founded by settlers from ${parent}`) : null,
+      h('span', {}, t('{n} people', { n: num(m.population) })),
+      sum ? h('span', { class: 'muted' }, t('{p}% unemployed · {n} building sites', { p: num(sum.unemployment_permille / 10, 1), n: sum.under_construction })) : null,
+      sum?.technologies ? h('span', { class: 'muted' }, t('{n} new technologies', { n: sum.technologies })) : null,
+      parent ? h('span', { class: 'muted' }, t('founded by settlers from {p}', { p: parent })) : null,
     );
     el.addEventListener('click', () => {
       focusRegion(m.id);
@@ -296,14 +306,14 @@ function updatePlaces() {
       const sx = ((placeV.x + 1) / 2) * rect.width;
       const sy = ((1 - placeV.y) / 2) * rect.height;
       if (Math.abs(placeV.x) > 1 || Math.abs(placeV.y) > 1) continue;
-      const w = name.length * 7 + 20;
+      const w = tc(name).length * 7 + 20;
       if (shown.some(([px, py, pw]) => Math.abs(px - sx) < (pw + w) / 2 && Math.abs(py - sy) < 24)) continue;
       shown.push([sx, sy, w]);
       const key = `${s.info.id}/${b}`;
       seen.add(key);
       let el = placeEls.get(key);
       if (!el) {
-        el = h('div', { class: 'place-label' }, name);
+        el = h('div', { class: 'place-label' }, tc(name));
         $('places').append(el);
         placeEls.set(key, el);
       }
@@ -435,8 +445,10 @@ async function openProfile(region: number, agent: number) {
   profile.classList.remove('hidden');
 }
 
+let shownBuilding: { region: number; building: number } | null = null;
 async function openBuilding(region: number, building: number) {
   selected = null;
+  shownBuilding = { region, building };
   following = false;
   const card = await ask<BuildingCard | null>({ type: 'building', region, building });
   if (!card) return;
@@ -543,6 +555,68 @@ function frame() {
   city.setNight(stage.night.value);
   sendView(now);
   $('time').textContent = formatClock(t);
-  $('date').textContent = formatDate(t) + ' · ' + weatherLabel(weather, stage.night.value > 0.5) + (catchingUp ? ' · catching up…' : '');
+  $('date').textContent = formatDate(t) + ' · ' + weatherLabel(weather, stage.night.value > 0.5) + (catchingUp ? ` · ${tr('catching up…')}` : '');
   stage.render();
 }
+
+// ---------------------------------------------------------------- language and settings
+
+function formatDate(tick: number): string {
+  const d = date(tick);
+  if (getLang() === 'es') return `${upper(es.WEEKDAYS[d.weekday])}, ${d.day} de ${es.MONTHS[d.month - 1]}, año ${d.year}`;
+  return `${WEEKDAYS[d.weekday]}, ${MONTHS[d.month - 1]} ${d.day}, Year ${d.year}`;
+}
+const upper = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** Texts written in index.html: the English original is kept in data-i18n. */
+function translateStatic() {
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => (el.textContent = t(el.dataset.i18n!)));
+  document.querySelectorAll<HTMLElement>('[data-i18n-label]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.i18nLabel!)));
+}
+
+const settings = h('div', { id: 'settings', class: 'hidden', role: 'dialog' });
+document.body.append(settings);
+function renderSettings() {
+  const sel = h('select', { id: 'lang-select', class: 'btn' }) as HTMLSelectElement;
+  for (const l of LANGS) {
+    const o = h('option', { value: l.id }, l.name) as HTMLOptionElement;
+    sel.append(o);
+  }
+  sel.value = getLang();
+  sel.addEventListener('change', () => setLang(sel.value as Lang));
+  const close = h('button', { class: 'btn icon', 'aria-label': t('Close') }, '✕');
+  close.addEventListener('click', () => settings.classList.add('hidden'));
+  settings.replaceChildren(
+    h('div', { class: 'settings-head' }, h('h2', {}, t('Settings')), close),
+    h('label', { class: 'setting', for: 'lang-select' }, h('span', {}, t('Language')), sel),
+    h('p', { class: 'muted small' }, t('More options will come here.')),
+  );
+}
+renderSettings();
+$('settings-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  settings.classList.toggle('hidden');
+});
+document.addEventListener('click', (e) => {
+  if (!settings.classList.contains('hidden') && !settings.contains(e.target as Node) && e.target !== $('settings-btn')) settings.classList.add('hidden');
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') settings.classList.add('hidden');
+});
+
+translateStatic();
+onLang(() => {
+  translateStatic();
+  renderSettings();
+  $('notice').textContent = tc(notice);
+  for (const el of placeEls.values()) el.remove();
+  placeEls.clear();
+  if (!manifest) return;
+  buildRegionButtons();
+  buildLabels();
+  refreshSide();
+  const cardOpen = !$('card').classList.contains('hidden');
+  if (selected && !profile.classList.contains('hidden')) openProfile(selected.region, selected.agent);
+  if (selected && cardOpen) openAgent(selected.region, selected.agent);
+  else if (shownBuilding && cardOpen) openBuilding(shownBuilding.region, shownBuilding.building);
+});

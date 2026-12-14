@@ -1,5 +1,7 @@
 // DOM panels: person card, building card, city stats and the newspaper. Read-only.
 
+import { t, tc, num, locale, gendered } from '../i18n';
+
 export interface AgentCard {
   id: number;
   region: number;
@@ -214,7 +216,7 @@ export function h(tag: string, attrs: Record<string, string> = {}, ...children: 
 }
 
 export function money(cents: number, decimals = 2): string {
-  const v = Math.abs(cents / 100).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const v = Math.abs(cents / 100).toLocaleString(locale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return `${cents < 0 ? '-' : ''}$${v}`;
 }
 
@@ -235,7 +237,7 @@ const FIRM_KINDS: Record<string, string> = {
 function sparkline(values: number[], format: (v: number) => string, color = '#64b5f6'): HTMLElement {
   const wrap = h('div', { class: 'spark' });
   if (values.length < 2) {
-    wrap.append(h('span', { class: 'muted' }, 'Not enough data yet.'));
+    wrap.append(h('span', { class: 'muted' }, t('Not enough data yet.')));
     return wrap;
   }
   const w = 280;
@@ -260,7 +262,7 @@ function sparkline(values: number[], format: (v: number) => string, color = '#64
   svg.append(line);
   wrap.append(
     svg,
-    h('div', { class: 'spark-range' }, h('span', {}, `min ${format(min)}`), h('span', {}, `now ${format(values[values.length - 1])}`), h('span', {}, `max ${format(max)}`)),
+    h('div', { class: 'spark-range' }, h('span', {}, `${t('min')} ${format(min)}`), h('span', {}, `${t('now')} ${format(values[values.length - 1])}`), h('span', {}, `${t('max')} ${format(max)}`)),
   );
   return wrap;
 }
@@ -268,7 +270,7 @@ function sparkline(values: number[], format: (v: number) => string, color = '#64
 function bar(label: string, value: number): HTMLElement {
   const pct = Math.round(value / 100);
   const cls = pct < 25 ? 'low' : pct < 55 ? 'mid' : 'high';
-  return h('div', { class: 'need' }, h('span', { class: 'need-label' }, label), h('div', { class: 'need-bar' }, h('div', { class: `need-fill ${cls}`, style: `width:${pct}%` })), h('span', { class: 'need-val' }, `${pct}`));
+  return h('div', { class: 'need' }, h('span', { class: 'need-label' }, tc(label)), h('div', { class: 'need-bar' }, h('div', { class: `need-fill ${cls}`, style: `width:${pct}%` })), h('span', { class: 'need-val' }, `${pct}`));
 }
 
 export function renderAgentCard(el: HTMLElement, c: AgentCard, onRelative: (id: number) => void, following: boolean, onFollow: () => void, onDetails?: () => void) {
@@ -282,39 +284,39 @@ export function renderAgentCard(el: HTMLElement, c: AgentCard, onRelative: (id: 
             e.preventDefault();
             onRelative(r.id);
           });
-          return h('li', {}, a, ` — ${r.relation}, ${r.age}`);
+          return h('li', {}, a, ` — ${tc(r.relation)}, ${r.age}`);
         }),
       )
-    : h('p', { class: 'muted' }, c.visitor ? 'Family lives in another town.' : 'Lives alone.');
-  const follow = h('button', { class: following ? 'btn active' : 'btn' }, following ? 'Following' : 'Follow');
+    : h('p', { class: 'muted' }, t(c.visitor ? 'Family lives in another town.' : 'Lives alone.'));
+  const follow = h('button', { class: following ? 'btn active' : 'btn' }, t(following ? 'Following' : 'Follow'));
   follow.addEventListener('click', onFollow);
-  const details = onDetails ? h('button', { class: 'btn primary wide' }, 'Full profile ›') : null;
+  const details = onDetails ? h('button', { class: 'btn primary wide' }, t('Full profile ›')) : null;
   details?.addEventListener('click', onDetails!);
   el.replaceChildren(
-    h('div', { class: 'card-head' }, h('div', { class: `avatar ${c.female ? 'f' : 'm'}` }, c.name.slice(0, 1)), h('div', {}, h('h2', {}, c.name), h('div', { class: 'muted' }, `${c.age} years · ${c.occupation}`)), follow),
+    h('div', { class: 'card-head' }, h('div', { class: `avatar ${c.female ? 'f' : 'm'}` }, c.name.slice(0, 1)), h('div', {}, h('h2', {}, c.name), h('div', { class: 'muted' }, t('{age} years · {occupation}', { age: c.age, occupation: gendered(tc(c.occupation), c.female) }))), follow),
     ...(details ? [details] : []),
-    h('p', { class: 'doing' }, h('b', {}, 'Now: '), `${c.doing}`, c.place && c.place !== 'on the road' ? h('span', { class: 'muted' }, ` · ${c.place}`) : null),
+    h('p', { class: 'doing' }, h('b', {}, t('Now: ')), gendered(tc(c.doing), c.female), c.place && c.place !== 'on the road' ? h('span', { class: 'muted' }, ` · ${tc(c.place)}`) : null),
     h(
       'dl',
       { class: 'facts' },
-      h('dt', {}, 'Home'), h('dd', {}, c.home),
-      h('dt', {}, 'Work / school'), h('dd', {}, c.workplace),
-      h('dt', {}, 'Agenda'), h('dd', {}, c.schedule),
-      h('dt', {}, 'Money'), h('dd', {}, money(c.money_cents)),
-      h('dt', {}, 'Family'), h('dd', {}, c.relationship),
-      h('dt', {}, 'Education'), h('dd', {}, c.education),
-      h('dt', {}, 'Health'), h('dd', { class: c.health === 'Healthy' ? '' : 'neg' }, c.health),
-      h('dt', {}, 'Housing'), h('dd', {}, c.housing + (c.rent_arrears > 0 ? ` (${c.rent_arrears} month${c.rent_arrears > 1 ? 's' : ''} behind)` : '')),
-      c.businesses.length ? h('dt', {}, 'Owns') : null,
-      c.businesses.length ? h('dd', {}, c.businesses.join(', ')) : null,
+      h('dt', {}, t('Home')), h('dd', {}, tc(c.home)),
+      h('dt', {}, t('Work / school')), h('dd', {}, tc(c.workplace)),
+      h('dt', {}, t('Agenda')), h('dd', {}, tc(c.schedule)),
+      h('dt', {}, t('Money')), h('dd', {}, money(c.money_cents)),
+      h('dt', {}, t('Family')), h('dd', {}, gendered(tc(c.relationship), c.female)),
+      h('dt', {}, t('Education')), h('dd', {}, gendered(tc(c.education), c.female)),
+      h('dt', {}, t('Health')), h('dd', { class: c.health === 'Healthy' ? '' : 'neg' }, gendered(tc(c.health), c.female)),
+      h('dt', {}, t('Housing')), h('dd', {}, tc(c.housing) + (c.rent_arrears > 0 ? t(c.rent_arrears > 1 ? ' ({n} months behind)' : ' ({n} month behind)', { n: c.rent_arrears }) : '')),
+      c.businesses.length ? h('dt', {}, t('Owns')) : null,
+      c.businesses.length ? h('dd', {}, c.businesses.map(tc).join(', ')) : null,
     ),
-    h('p', { class: 'notes' }, ...c.notes.map((n) => h('span', { class: 'chip' }, n))),
-    h('h3', {}, 'Needs'),
+    h('p', { class: 'notes' }, ...c.notes.map((n) => h('span', { class: 'chip' }, gendered(tc(n), c.female)))),
+    h('h3', {}, t('Needs')),
     h('div', { class: 'needs' }, ...c.needs.map(([n, v]) => bar(n, v))),
-    h('h3', {}, 'Family'),
+    h('h3', {}, t('Family')),
     fam,
-    h('h3', {}, 'Diary'),
-    h('ol', { class: 'journal' }, ...c.journal.map((j) => h('li', {}, h('span', { class: 'when' }, j.when), ' ', j.text))),
+    h('h3', {}, t('Diary')),
+    h('ol', { class: 'journal' }, ...c.journal.map((j) => h('li', {}, h('span', { class: 'when' }, tc(j.when)), ' ', gendered(tc(j.text), c.female)))),
   );
 }
 
@@ -323,27 +325,27 @@ export function renderBuildingCard(el: HTMLElement, b: BuildingCard, onPerson: (
   const stocked = f !== null && (f.stock > 0 || ['Shop', 'Warehouse', 'Farm', 'FoodService'].includes(f.kind));
   const firm = f
     ? [
-        h('h3', {}, FIRM_KINDS[f.kind] ?? f.kind),
-        f.open ? null : h('p', { class: 'warn' }, 'Closed: the business went bankrupt and is waiting for a new owner.'),
+        h('h3', {}, t(FIRM_KINDS[f.kind] ?? f.kind)),
+        f.open ? null : h('p', { class: 'warn' }, t('Closed: the business went bankrupt and is waiting for a new owner.')),
         h(
           'dl',
           { class: 'facts' },
-          h('dt', {}, 'Owner'),
-          h('dd', {}, f.owner),
-          f.kind !== 'Public' ? h('dt', {}, 'Cash') : null,
+          h('dt', {}, t('Owner')),
+          h('dd', {}, tc(f.owner)),
+          f.kind !== 'Public' ? h('dt', {}, t('Cash')) : null,
           f.kind !== 'Public' ? h('dd', { class: f.cash_cents < 0 ? 'neg' : '' }, money(f.cash_cents)) : null,
-          f.price !== '—' ? h('dt', {}, 'Price') : null,
-          f.price !== '—' ? h('dd', {}, f.price) : null,
-          stocked ? h('dt', {}, 'Stock') : null,
-          stocked ? h('dd', {}, `${f.stock.toLocaleString('en-US')} meals`) : null,
-          h('dt', {}, 'Staff'),
-          h('dd', {}, `${f.staff} of ${f.positions} positions`),
-          f.kind !== 'Public' ? h('dt', {}, 'Yesterday') : null,
+          f.price !== '—' ? h('dt', {}, t('Price')) : null,
+          f.price !== '—' ? h('dd', {}, tc(f.price)) : null,
+          stocked ? h('dt', {}, t('Stock')) : null,
+          stocked ? h('dd', {}, t('{n} meals', { n: num(f.stock) })) : null,
+          h('dt', {}, t('Staff')),
+          h('dd', {}, t('{a} of {b} positions', { a: f.staff, b: f.positions })),
+          f.kind !== 'Public' ? h('dt', {}, t('Yesterday')) : null,
           f.kind !== 'Public'
             ? h(
                 'dd',
                 { class: f.revenue_yesterday_cents - f.costs_yesterday_cents < 0 ? 'neg' : 'pos' },
-                `${money(f.revenue_yesterday_cents, 0)} in, ${money(f.costs_yesterday_cents, 0)} out` + (f.customers_yesterday ? ` · ${f.customers_yesterday} customers` : ''),
+                t('{a} in, {b} out', { a: money(f.revenue_yesterday_cents, 0), b: money(f.costs_yesterday_cents, 0) }) + (f.customers_yesterday ? t(' · {n} customers', { n: f.customers_yesterday }) : ''),
               )
             : null,
         ),
@@ -352,35 +354,37 @@ export function renderBuildingCard(el: HTMLElement, b: BuildingCard, onPerson: (
   const site = b.site;
   const works = site
     ? [
-        h('h3', {}, `Building a new ${site.building.toLowerCase()}`),
+        h('h3', {}, t('Building a new {what}', { what: tc(site.building.toLowerCase()) })),
         h('div', { class: 'progress' }, h('div', { style: `width:${site.progress_permille / 10}%` })),
         h(
           'dl',
           { class: 'facts' },
-          h('dt', {}, 'Now'),
-          h('dd', {}, site.phase + (site.phase_permille ? ` (${Math.round(site.phase_permille / 10)}%)` : '')),
-          h('dt', {}, 'Overall'),
-          h('dd', {}, `${Math.round(site.progress_permille / 10)}% · ${site.days} day${site.days === 1 ? '' : 's'} of works`),
-          h('dt', {}, 'Paid by'),
-          h('dd', {}, site.funder),
-          h('dt', {}, 'Built by'),
-          h('dd', {}, site.builder),
-          h('dt', {}, 'Budget'),
+          h('dt', {}, t('Now')),
+          h('dd', {}, tc(site.phase) + (site.phase_permille ? ` (${Math.round(site.phase_permille / 10)}%)` : '')),
+          h('dt', {}, t('Overall')),
+          h('dd', {}, t(site.days === 1 ? '{p}% · {n} day of works' : '{p}% · {n} days of works', { p: Math.round(site.progress_permille / 10), n: site.days })),
+          h('dt', {}, t('Paid by')),
+          h('dd', {}, tc(site.funder)),
+          h('dt', {}, t('Built by')),
+          h('dd', {}, tc(site.builder)),
+          h('dt', {}, t('Budget')),
           h('dd', {}, money(site.cost_cents, 0)),
-          h('dt', {}, 'Workers'),
-          h('dd', {}, `${site.workers_here} on site now`),
+          h('dt', {}, t('Workers')),
+          h('dd', {}, t('{n} on site now', { n: site.workers_here })),
         ),
       ]
     : [];
-  const owner = b.landlord ? h('p', { class: 'muted' }, `Homes let by ${b.landlord}.`) : null;
-  const meta = site ? 'Construction site' : `${b.kind} · ${b.floors} floor${b.floors > 1 ? 's' : ''}${b.dwellings ? ` · ${b.dwellings} home${b.dwellings > 1 ? 's' : ''}` : ''} · ${b.present} inside`;
+  const owner = b.landlord ? h('p', { class: 'muted' }, t('Homes let by {p}.', { p: tc(b.landlord) })) : null;
+  const meta = site
+    ? t('Construction site')
+    : `${tc(b.kind)} · ${t(b.floors > 1 ? '{n} floors' : '{n} floor', { n: b.floors })}${b.dwellings ? ` · ${t(b.dwellings > 1 ? '{n} homes' : '{n} home', { n: b.dwellings })}` : ''} · ${t('{n} inside', { n: b.present })}`;
   el.replaceChildren(
     ...([
-      h('div', { class: 'card-head' }, h('div', { class: 'avatar b' }, '⌂'), h('div', {}, h('h2', {}, b.name), h('div', { class: 'muted' }, meta))),
+      h('div', { class: 'card-head' }, h('div', { class: 'avatar b' }, '⌂'), h('div', {}, h('h2', {}, tc(b.name)), h('div', { class: 'muted' }, meta))),
       ...works,
       owner,
       ...firm,
-      h('h3', {}, site ? 'On site now' : 'Inside now'),
+      h('h3', {}, t(site ? 'On site now' : 'Inside now')),
       b.occupants.length
         ? h(
             'ul',
@@ -394,13 +398,13 @@ export function renderBuildingCard(el: HTMLElement, b: BuildingCard, onPerson: (
               return h('li', {}, a);
             }),
           )
-        : h('p', { class: 'muted' }, 'Nobody is here right now.'),
+        : h('p', { class: 'muted' }, t('Nobody is here right now.')),
     ].filter(Boolean) as HTMLElement[]),
   );
 }
 
 function stat(label: string, value: string | number): HTMLElement {
-  return h('div', { class: 'stat' }, h('div', { class: 'stat-v' }, typeof value === 'number' ? value.toLocaleString('en-US') : value), h('div', { class: 'stat-l' }, label));
+  return h('div', { class: 'stat' }, h('div', { class: 'stat-v' }, typeof value === 'number' ? num(value) : value), h('div', { class: 'stat-l' }, t(label)));
 }
 
 export function renderStats(el: HTMLElement, s: Stats) {
@@ -420,11 +424,11 @@ export function renderStats(el: HTMLElement, s: Stats) {
       stat('on the move', s.travelling),
       stat('visitors', s.visitors),
     ),
-    h('h3', {}, 'Right now'),
-    h('div', { class: 'acts' }, ...top.map(([a, n]) => h('div', { class: 'act' }, h('span', {}, a), h('div', { class: 'act-bar' }, h('div', { style: `width:${(n / max) * 100}%` })), h('span', { class: 'act-n' }, n.toLocaleString('en-US'))))),
-    h('h3', {}, 'Average needs'),
+    h('h3', {}, t('Right now')),
+    h('div', { class: 'acts' }, ...top.map(([a, n]) => h('div', { class: 'act' }, h('span', {}, tc(a)), h('div', { class: 'act-bar' }, h('div', { style: `width:${(n / max) * 100}%` })), h('span', { class: 'act-n' }, num(n))))),
+    h('h3', {}, t('Average needs')),
     h('div', { class: 'needs' }, ...s.avg_needs.map(([n, v]) => bar(n, v))),
-    h('h3', {}, 'Yesterday'),
+    h('h3', {}, t('Yesterday')),
     h(
       'div',
       { class: 'stats-grid' },
@@ -449,8 +453,8 @@ export function setSiteHandler(f: (building: number) => void) {
   onSite = f;
 }
 
-function techSection(t: TechStats | undefined): HTMLElement[] {
-  if (!t) return [];
+function techSection(tree: TechStats | undefined): HTMLElement[] {
+  if (!tree) return [];
   const icon: Record<string, string> = { known: '✓', researching: '⚗', adopting: '⇄', available: '○', locked: '·' };
   const label: Record<string, string> = {
     known: 'known',
@@ -459,31 +463,31 @@ function techSection(t: TechStats | undefined): HTMLElement[] {
     available: 'can be researched',
     locked: 'needs',
   };
-  const rows = t.tree.map((x) =>
+  const rows = tree.tree.map((x) =>
     h(
       'div',
       { class: `tech ${x.status}` },
-      h('div', { class: 'tech-head' }, h('span', { class: 'tech-icon' }, icon[x.status] ?? ''), h('strong', {}, x.name)),
+      h('div', { class: 'tech-head' }, h('span', { class: 'tech-icon' }, icon[x.status] ?? ''), h('strong', {}, tc(x.name))),
       x.status === 'researching' ? h('div', { class: 'progress' }, h('div', { style: `width:${x.progress_permille / 10}%` })) : null,
       h(
         'div',
         { class: 'muted small' },
-        x.status === 'locked' ? `${label.locked} ${x.requires.join(' and ')}` : label[x.status] + (x.when ? ` · ${x.when}` : '') + (x.status === 'researching' ? ` · ${Math.round(x.progress_permille / 10)}%` : ''),
+        x.status === 'locked' ? t('needs {x}', { x: x.requires.map(tc).join(t(' and ')) }) : t(label[x.status]) + (x.when ? ` · ${tc(x.when)}` : '') + (x.status === 'researching' ? ` · ${Math.round(x.progress_permille / 10)}%` : ''),
       ),
-      h('div', { class: 'small' }, x.description),
+      h('div', { class: 'small' }, tc(x.description)),
     ),
   );
-  const known = t.tree.filter((x) => x.status === 'known').length;
+  const known = tree.tree.filter((x) => x.status === 'known').length;
   return [
-    h('h3', {}, 'Technology'),
+    h('h3', {}, t('Technology')),
     h(
       'div',
       { class: 'stats-grid' },
-      stat('known', `${known} of ${t.tree.length}`),
-      stat('research points / day', t.points_per_day),
-      stat('researchers', t.researchers),
+      stat('known', t('{a} of {b}', { a: known, b: tree.tree.length })),
+      stat('research points / day', tree.points_per_day),
+      stat('researchers', tree.researchers),
     ),
-    t.researchers === 0 ? h('p', { class: 'muted small' }, 'No university or research lab here: new technology arrives from neighbouring towns.') : null,
+    tree.researchers === 0 ? h('p', { class: 'muted small' }, t('No university or research lab here: new technology arrives from neighbouring towns.')) : null,
     ...rows,
   ].filter(Boolean) as HTMLElement[];
 }
@@ -492,15 +496,15 @@ function safetySection(s: SafetyStats | undefined): HTMLElement[] {
   if (!s) return [];
   const total = s.by_crime_30d.reduce((a, [, n]) => a + n, 0);
   const rows = s.recent.map((x) => {
-    const place = h('a', { href: '#' }, x.place);
+    const place = h('a', { href: '#' }, tc(x.place));
     place.addEventListener('click', (e) => {
       e.preventDefault();
       onSite?.(x.building);
     });
-    return h('div', { class: 'incident' }, h('div', {}, h('strong', {}, x.what), ' at ', place), h('div', { class: 'muted small' }, `${x.when} · ${x.status}`));
+    return h('div', { class: 'incident' }, h('div', {}, h('strong', {}, tc(x.what)), t(' at {p}', { p: '' }), place), h('div', { class: 'muted small' }, `${tc(x.when)} · ${tc(x.status)}`));
   });
   return [
-    h('h3', {}, 'Safety (30 days)'),
+    h('h3', {}, t('Safety (30 days)')),
     h(
       'div',
       { class: 'stats-grid' },
@@ -511,18 +515,18 @@ function safetySection(s: SafetyStats | undefined): HTMLElement[] {
       stat('police officers', s.officers),
       stat('feeling safe', `${Math.round(s.safety / 10)}%`),
     ),
-    h('div', { class: 'acts' }, ...s.by_crime_30d.map(([n, v]) => h('div', { class: 'act' }, h('span', {}, n), h('span', { class: 'act-n' }, String(v))))),
-    h('h3', {}, 'Incidents per day'),
+    h('div', { class: 'acts' }, ...s.by_crime_30d.map(([n, v]) => h('div', { class: 'act' }, h('span', {}, tc(n)), h('span', { class: 'act-n' }, String(v))))),
+    h('h3', {}, t('Incidents per day')),
     sparkline(s.history.map((x) => x.incidents), (v) => String(v), '#ff8a65'),
-    h('h3', {}, 'Police log'),
-    ...(rows.length ? rows : [h('p', { class: 'muted' }, 'A quiet town: nothing to report.')]),
+    h('h3', {}, t('Police log')),
+    ...(rows.length ? rows : [h('p', { class: 'muted' }, t('A quiet town: nothing to report.'))]),
   ];
 }
 
 function constructionSection(c: ConstructionStats | undefined): HTMLElement[] {
   if (!c) return [];
   const rows = c.open.map((p) => {
-    const name = p.site !== 0xffffffff ? h('a', { href: '#' }, p.what) : h('span', {}, p.what);
+    const name = p.site !== 0xffffffff ? h('a', { href: '#' }, tc(p.what)) : h('span', {}, tc(p.what));
     if (p.site !== 0xffffffff) {
       name.addEventListener('click', (e) => {
         e.preventDefault();
@@ -534,11 +538,11 @@ function constructionSection(c: ConstructionStats | undefined): HTMLElement[] {
       { class: 'project' },
       h('div', { class: 'project-head' }, name, h('span', { class: 'muted' }, `${Math.round(p.progress_permille / 10)}%`)),
       h('div', { class: 'progress' }, h('div', { style: `width:${p.progress_permille / 10}%` })),
-      h('div', { class: 'muted small' }, `${p.phase} · ${p.funder} · day ${p.days + 1}`),
+      h('div', { class: 'muted small' }, `${tc(p.phase)} · ${tc(p.funder)} · ${t('day {n}', { n: p.days + 1 })}`),
     );
   });
   return [
-    h('h3', {}, 'Construction'),
+    h('h3', {}, t('Construction')),
     h(
       'div',
       { class: 'stats-grid' },
@@ -547,22 +551,22 @@ function constructionSection(c: ConstructionStats | undefined): HTMLElement[] {
       stat('new streets', c.streets),
       stat('builder shifts yesterday', c.units_yesterday),
     ),
-    ...(rows.length ? rows : [h('p', { class: 'muted' }, 'Nothing is being built right now: the town has what it needs.')]),
+    ...(rows.length ? rows : [h('p', { class: 'muted' }, t('Nothing is being built right now: the town has what it needs.'))]),
   ];
 }
 
 export function renderNews(el: HTMLElement, cityName: string, news: NewsLine[]) {
   el.replaceChildren(
-    h('div', { class: 'paper-title' }, `The ${cityName} Chronicle`),
-    ...news.slice(0, 20).map((n) => h('article', { class: 'news' }, h('div', { class: 'when' }, n.when), h('h4', {}, n.headline), h('p', {}, n.body))),
+    h('div', { class: 'paper-title' }, t('The {city} Chronicle', { city: cityName })),
+    ...news.slice(0, 20).map((n) => h('article', { class: 'news' }, h('div', { class: 'when' }, tc(n.when)), h('h4', {}, tc(n.headline)), h('p', {}, tc(n.body)))),
   );
 }
 
 function economySection(e: EconomyStats): HTMLElement[] {
   const hist = e.history;
-  const pct = (p: number) => `${(p / 10).toFixed(1)}%`;
+  const pct = (p: number) => `${num(p / 10, 1)}%`;
   return [
-    h('h3', {}, 'Economy'),
+    h('h3', {}, t('Economy')),
     h(
       'div',
       { class: 'stats-grid' },
@@ -581,13 +585,13 @@ function economySection(e: EconomyStats): HTMLElement[] {
       stat('hired yesterday', e.hires),
       stat('laid off yesterday', e.layoffs),
     ),
-    h('h3', {}, 'Unemployment (60 days)'),
+    h('h3', {}, t('Unemployment (60 days)')),
     sparkline(hist.map((d) => d.unemployment_permille), pct, '#e57373'),
-    h('h3', {}, 'Price of a meal'),
+    h('h3', {}, t('Price of a meal')),
     sparkline(hist.map((d) => d.food_price), (v) => money(v), '#ffb74d'),
-    h('h3', {}, 'Town treasury'),
+    h('h3', {}, t('Town treasury')),
     sparkline(hist.map((d) => d.treasury), (v) => money(v, 0), '#81c784'),
-    h('h3', {}, 'Output (firms + public wages)'),
+    h('h3', {}, t('Output (firms + public wages)')),
     sparkline(hist.map((d) => d.output), (v) => money(v, 0), '#64b5f6'),
   ];
 }
@@ -606,12 +610,12 @@ function pyramid(bands: [number, number][]): HTMLElement {
       );
     })
     .reverse();
-  return h('div', { class: 'pyramid' }, h('div', { class: 'pyr-legend' }, h('span', {}, '♂ men'), h('span', {}, 'women ♀')), ...rows);
+  return h('div', { class: 'pyramid' }, h('div', { class: 'pyr-legend' }, h('span', {}, t('♂ men')), h('span', {}, t('women ♀'))), ...rows);
 }
 
 function demographySection(d: DemographyStats): HTMLElement[] {
   return [
-    h('h3', {}, 'People'),
+    h('h3', {}, t('People')),
     h(
       'div',
       { class: 'stats-grid' },
@@ -628,9 +632,9 @@ function demographySection(d: DemographyStats): HTMLElement[] {
       stat('commute out', d.commuters_out),
       stat('commute in', d.commuters_in),
     ),
-    h('h3', {}, 'Population pyramid'),
+    h('h3', {}, t('Population pyramid')),
     pyramid(d.pyramid),
-    h('h3', {}, 'Population (60 days)'),
-    sparkline(d.history.map((x) => x.population), (v) => v.toLocaleString('en-US'), '#ba68c8'),
+    h('h3', {}, t('Population (60 days)')),
+    sparkline(d.history.map((x) => x.population), (v) => num(v), '#ba68c8'),
   ];
 }

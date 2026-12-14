@@ -237,3 +237,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1a33; }
   .pgen { grid-template-columns: 1fr; }
   .ptimeline li { grid-template-columns: 1fr; }
 }
+
+/* Settings */
+#settings-btn { margin-left: auto; font-size: 16px; padding: 6px 11px; }
+#settings {
+  position: fixed; top: 64px; right: 12px; z-index: 30; width: 280px; background: var(--bg); border-radius: var(--radius);
+  padding: 12px 14px; backdrop-filter: blur(8px); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+#settings .settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+#settings h2 { margin: 0; font-size: 17px; }
+#settings .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+#settings select { min-width: 130px; }
+#settings select option { color: #222; }
+@media (max-width: 720px) {
+  #settings { top: 56px; right: 8px; left: 8px; width: auto; }
+}

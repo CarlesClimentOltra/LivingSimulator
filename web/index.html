@@ -14,29 +14,30 @@
     <div id="places" class="hidden"></div>
     <header id="topbar">
       <div class="brand"><span class="logo">▦</span> Living Simulator</div>
-      <div id="clock"><span id="time">--:--</span><span id="date">Loading…</span></div>
+      <div id="clock"><span id="time">--:--</span><span id="date" data-i18n="Loading…">Loading…</span></div>
       <nav id="regions"></nav>
+      <button id="settings-btn" class="btn icon" aria-label="Settings" data-i18n-label="Settings" title="Settings">⚙</button>
     </header>
     <aside id="side">
-      <button id="side-toggle" class="btn icon" aria-label="Toggle panel">☰</button>
+      <button id="side-toggle" class="btn icon" aria-label="Toggle panel" data-i18n-label="Toggle panel">☰</button>
       <div id="tabs">
-        <button class="btn active" data-tab="stats">City</button>
-        <button class="btn" data-tab="news">Newspaper</button>
+        <button class="btn active" data-tab="stats" data-i18n="City">City</button>
+        <button class="btn" data-tab="news" data-i18n="Newspaper">Newspaper</button>
       </div>
       <div id="side-body"></div>
     </aside>
     <section id="card" class="hidden" aria-live="polite">
-      <button id="card-close" class="btn icon" aria-label="Close">✕</button>
+      <button id="card-close" class="btn icon" aria-label="Close" data-i18n-label="Close">✕</button>
       <div id="card-body"></div>
     </section>
     <div id="notice" class="hidden"></div>
-    <footer id="hint">You can only watch · drag to move · scroll or pinch to zoom (zoom in to see inside) · click someone</footer>
+    <footer id="hint" data-i18n="You can only watch · drag to move · scroll or pinch to zoom (zoom in to see inside) · click someone">You can only watch · drag to move · scroll or pinch to zoom (zoom in to see inside) · click someone</footer>
     <div id="loading">
       <div class="load-box">
         <h1>Living Simulator</h1>
-        <p class="muted">A city that lives on its own. Everyone sees the same moment.</p>
+        <p class="muted" data-i18n="A city that lives on its own. Everyone sees the same moment.">A city that lives on its own. Everyone sees the same moment.</p>
         <div id="load-bar"><div></div></div>
-        <p id="load-label">Starting…</p>
+        <p id="load-label" data-i18n="Starting…">Starting…</p>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
