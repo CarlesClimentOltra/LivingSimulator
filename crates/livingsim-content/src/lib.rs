@@ -396,10 +396,13 @@ pub enum JournalKind {
     Released = 53,
     MovedAfterCrime = 54,
     Witnessed = 55,
+    BigPurchase = 56,
+    BoughtHome = 57,
+    PaidOffMortgage = 58,
 }
 
 impl JournalKind {
-    pub const ALL: [JournalKind; 56] = [
+    pub const ALL: [JournalKind; 59] = [
         JournalKind::WokeUp,
         JournalKind::WentTo,
         JournalKind::Started,
@@ -456,6 +459,9 @@ impl JournalKind {
         JournalKind::Released,
         JournalKind::MovedAfterCrime,
         JournalKind::Witnessed,
+        JournalKind::BigPurchase,
+        JournalKind::BoughtHome,
+        JournalKind::PaidOffMortgage,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -515,6 +521,9 @@ impl JournalKind {
             JournalKind::Released => "released",
             JournalKind::MovedAfterCrime => "moved_after_crime",
             JournalKind::Witnessed => "witnessed",
+            JournalKind::BigPurchase => "big_purchase",
+            JournalKind::BoughtHome => "bought_home",
+            JournalKind::PaidOffMortgage => "paid_off_mortgage",
         }
     }
     pub fn from_u16(v: u16) -> Option<JournalKind> {
@@ -692,6 +701,25 @@ pub struct EconomyDef {
     /// Savings at which a price weighs normally when choosing what to do; with more
     /// savings people spend more easily, with less they hold back (wealth effect).
     pub spending_reference_savings_cents: i64,
+    /// Savings an adult keeps aside; each month they spend this ‰ of what they have above
+    /// it on big purchases (furniture, appliances, holidays…).
+    pub comfort_savings_cents: i64,
+    pub big_purchase_permille: u32,
+    /// ‰ of a big purchase sold by local businesses; the rest is imported.
+    pub big_purchase_local_permille: u32,
+    /// Buying a home: price in months of its rent, down payment (‰ of the price), length
+    /// of the mortgage in months, yearly interest (‰) and monthly chance (‰) that a renter
+    /// household who can afford it buys.
+    pub home_price_rent_months: i64,
+    pub down_payment_permille: i64,
+    pub mortgage_months: u16,
+    pub mortgage_interest_permille: i64,
+    pub home_purchase_permille: u32,
+    /// Rents follow demand each month: up this ‰ when fewer than `rent_tight_permille` of
+    /// homes are free, down when more than `rent_loose_permille` are.
+    pub rent_step_permille: i64,
+    pub rent_tight_permille: u32,
+    pub rent_loose_permille: u32,
 }
 
 /// Region templates used by the world generator.
@@ -965,6 +993,15 @@ pub struct DemographyDef {
     pub emigration_after_days: u16,
     /// Annual ‰ chance, per free home, that a family moves in from outside the region.
     pub immigration_permille: u32,
+    /// Attraction: families from outside want to move in while unemployment (‰) is below
+    /// `attraction_none_at`, most strongly at `attraction_full_at` or below, where they add
+    /// up to `attraction_growth_permille` of the population a year. The town builds homes
+    /// for them ahead of time (`attraction_pipeline_days` of expected arrivals). Above
+    /// `attraction_none_at`, long-term job seekers leave twice as readily.
+    pub attraction_none_at: u32,
+    pub attraction_full_at: u32,
+    pub attraction_growth_permille: u32,
+    pub attraction_pipeline_days: u32,
     /// ‰ of adults attracted to the same sex, and to both sexes.
     pub same_sex_permille: u32,
     pub bisexual_permille: u32,

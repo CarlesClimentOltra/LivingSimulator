@@ -41,4 +41,20 @@
     // do; twice as much with no savings, much less when they have plenty. Without it,
     // savings pile up while restaurants, bars and cinemas stay empty.
     spending_reference_savings_cents: 200000,
+    // Big purchases: each month adults spend 10% of their savings above $4,000; half of it
+    // goes to local shops and businesses, the rest is imported (money leaves the region).
+    comfort_savings_cents: 400000,
+    big_purchase_permille: 100,
+    big_purchase_local_permille: 500,
+    // Buying a home: 150 months of rent, 20% down, a 25-year mortgage at 4% a year paid to
+    // banks outside the region. Each month 3% of the renters who can afford it buy.
+    home_price_rent_months: 150,
+    down_payment_permille: 200,
+    mortgage_months: 300,
+    mortgage_interest_permille: 40,
+    home_purchase_permille: 30,
+    // Rents follow demand: +1% a month while under 2% of homes are free, -1% over 8%.
+    rent_step_permille: 10,
+    rent_tight_permille: 20,
+    rent_loose_permille: 80,
 )

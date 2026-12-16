@@ -32,6 +32,13 @@
     emigration_permille: 250,
     emigration_after_days: 60,
     immigration_permille: 500,
+    // Families from outside move in while there is work: none at 10% unemployment or more,
+    // up to 6% of the population a year at 3% or less. Homes are built for the next 120
+    // days of expected arrivals.
+    attraction_none_at: 100,
+    attraction_full_at: 30,
+    attraction_growth_permille: 60,
+    attraction_pipeline_days: 120,
 
     // Education and work.
     retirement_age: 66,

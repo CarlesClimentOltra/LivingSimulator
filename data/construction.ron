@@ -17,7 +17,7 @@
     // When to build.
     housing_waiting_threshold: 4,
     shop_shortage_threshold: 40,
-    unemployment_threshold: 110,
+    unemployment_threshold: 90,
     daycare_waiting_threshold: 40,
     school_waiting_threshold: 40,
 

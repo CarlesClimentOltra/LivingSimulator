@@ -1026,6 +1026,10 @@ impl Region {
         };
         let text = match t.kind {
             TenureKind::Owner => "Owns their home".to_string(),
+            TenureKind::Mortgage => format!(
+                "Owns their home, with a mortgage of {} a month",
+                format_money(t.rent)
+            ),
             TenureKind::Municipal => format!(
                 "Rents from the municipal housing company for {} a month",
                 format_money(t.rent)
@@ -1370,12 +1374,12 @@ impl Region {
             owners: e
                 .tenure
                 .iter()
-                .filter(|t| t.kind == TenureKind::Owner)
+                .filter(|t| matches!(t.kind, TenureKind::Owner | TenureKind::Mortgage))
                 .count() as u32,
             renters: e
                 .tenure
                 .iter()
-                .filter(|t| t.kind != TenureKind::Owner)
+                .filter(|t| !matches!(t.kind, TenureKind::Owner | TenureKind::Mortgage))
                 .count() as u32,
             output_cents: last.output,
             exports_cents: e.yesterday.exports,

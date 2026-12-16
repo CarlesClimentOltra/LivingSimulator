@@ -406,10 +406,12 @@ impl Region {
         let location = 1300 - 600 * dist / (half * 2);
         // Unsafe blocks rent for less (Phase 5).
         let location = location * self.safety_rent_factor(home) / 1000;
+        // New tenants pay the going rate (rents follow demand, see `housing_market`).
+        let level = self.rent_level_permille();
         let rent = if kind == TenureKind::Owner {
             0
         } else {
-            def.rent_cents * location / 1000 / 100 * 100
+            def.rent_cents * location / 1000 * level / 1000 / 100 * 100
         };
         self.systems.economy.tenure.push(Tenure {
             kind,
@@ -1355,6 +1357,12 @@ impl Region {
     fn moving_out(&mut self, t: Tick, day: u64, people: &[AgentId]) {
         let dm = &content().demography;
         let cat = catalog();
+        // Without work in town, job seekers leave twice as readily.
+        let emigration = if self.attraction_permille() == 0 {
+            dm.emigration_permille * 2
+        } else {
+            dm.emigration_permille
+        };
         let mut free = self.free_homes();
         for &a in people {
             if !self.resident(a) {
@@ -1400,7 +1408,7 @@ impl Region {
                 .copied()
                 .unwrap_or(t);
             if t < since + dm.emigration_after_days as Tick * TICKS_PER_DAY
-                || !self.roll(a as u64, day, P_EMIG, dm.emigration_permille)
+                || !self.roll(a as u64, day, P_EMIG, emigration)
             {
                 continue;
             }
@@ -1501,15 +1509,61 @@ impl Region {
         self.systems.demography.today.moved_in += movers.len() as u32;
     }
 
+    /// How strongly the town attracts people from outside (‰ of full attraction): all of
+    /// it while unemployment is low, none once it is high.
+    pub(crate) fn attraction_permille(&self) -> u32 {
+        let dm = &content().demography;
+        let u = self
+            .systems
+            .economy
+            .history
+            .last()
+            .map(|h| h.unemployment_permille)
+            .unwrap_or(0);
+        if u >= dm.attraction_none_at {
+            0
+        } else if u <= dm.attraction_full_at {
+            1000
+        } else {
+            (dm.attraction_none_at - u) * 1000
+                / (dm.attraction_none_at - dm.attraction_full_at).max(1)
+        }
+    }
+
+    /// Households from outside expected to move in over `days`, ×1000, if homes are ready
+    /// for them (about 2.5 people each).
+    pub(crate) fn newcomer_households_milli(&self, days: u32) -> u64 {
+        let dm = &content().demography;
+        let people = self.population() as u64;
+        people * dm.attraction_growth_permille as u64 * self.attraction_permille() as u64 / 1000
+            * days as u64
+            / 365
+            * 2
+            / 5
+    }
+
     fn immigration(&mut self, t: Tick, day: u64) {
         let dm = &content().demography;
         let c = content();
         let mut free = self.free_homes();
         let homes: u32 = free.iter().map(|(_, n)| *n as u32).sum();
+        // Families attracted by the town (a fractional expected number per day), plus
+        // the free homes that find someone, as long as there is work to come for.
+        let expected = self.newcomer_households_milli(1);
+        let mut arrivals = (expected / 1000) as u32
+            + u32::from(keyed(self.seed, day, 0, P_IMMIG + 2) % 1000 < expected % 1000);
+        let attraction = self.attraction_permille();
         for k in 0..homes.min(50) {
-            if !self.roll(k as u64, day, P_IMMIG, dm.immigration_permille) {
-                continue;
+            if self.roll(
+                k as u64,
+                day,
+                P_IMMIG,
+                dm.immigration_permille * attraction / 1000,
+            ) {
+                arrivals += 1;
             }
+        }
+        for k in 0..arrivals.min(homes) {
             let key = keyed(self.seed, day, k as u64, P_IMMIG + 1);
             let Some(home) = Self::take_free_home(&mut free, key) else {
                 break;

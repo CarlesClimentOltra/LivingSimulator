@@ -523,8 +523,12 @@ impl Region {
                 wants.push((Purpose::Service, k.daycare));
             }
         }
-        // Housing.
-        let waiting = self.households_waiting(t);
+        // Housing: households in town who want a home of their own, and families from
+        // outside expected over the next months (if the town attracts them).
+        let outside = (self
+            .newcomer_households_milli(content().demography.attraction_pipeline_days)
+            / 1000) as u32;
+        let waiting = self.households_waiting(t) + outside;
         let free: u32 = self.free_homes_count();
         let planned: u32 = self
             .systems
@@ -724,7 +728,10 @@ impl Region {
         if let Some(f) = firm {
             return Some(Funder::Firm(f));
         }
-        (purpose == Purpose::Housing && town_can).then_some(Funder::Treasury)
+        // Otherwise the town hall (new homes; workplaces when it has plenty to spare).
+        let town_rich = e.treasury > cost + monthly_spending * 3;
+        ((purpose == Purpose::Housing && town_can) || (purpose == Purpose::Jobs && town_rich))
+            .then_some(Funder::Treasury)
     }
 
     fn funder_account(f: Funder) -> Account {
