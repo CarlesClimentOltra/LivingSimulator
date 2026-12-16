@@ -617,8 +617,11 @@ on `SharedArrayBuffer`).
 * **LOD**: far → coloured points/billboards; mid → simple silhouettes; near → animated
   voxel characters (vertex-shader walk cycle). Close zoom makes roofs fade out to show
   interiors (sleeping, TV, desks) derived from activities.
-* **World map** zoom level: each region is an icon with stats; distant regions are
-  impostors/simplified meshes built from their checkpoint summaries.
+* **World map** zoom level: one flat lawn with the towns built on it; distant regions
+  are impostors (grey blocks) built from their checkpoint summaries. Nothing is drawn
+  over the map except small progress badges on building sites: the town picker, the
+  world view, each town's history and its building sites live in the side panel (☰),
+  which follows the town the camera is over.
 * Visitor actions: pan, zoom, follow a person, click to open their card
   (name, age, family, job, needs, money, journal), city stats panel, newspaper, clock and
   calendar. **Nothing modifies the world.**
@@ -663,8 +666,7 @@ Decisions taken from these numbers:
 * **Immutable static files.** Each town's static data is named after its content hash, so
   unchanged towns keep their URL and stay in the browser cache.
 * **Region streaming by view.** Only the watched town is simulated, only towns near the
-  camera are downloaded in detail, the rest are silhouettes from the manifest, and labels
-  hide when they overlap.
+  camera are downloaded in detail, and the rest are silhouettes from the manifest.
 
 Synthetic worlds for 100k/1M are made by replicating generated regions with different
 seeds (no rendering involved); `livingsim-runner tick --synthetic-cities 100` runs the whole

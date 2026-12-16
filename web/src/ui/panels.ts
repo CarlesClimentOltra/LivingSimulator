@@ -407,11 +407,12 @@ function stat(label: string, value: string | number): HTMLElement {
   return h('div', { class: 'stat' }, h('div', { class: 'stat-v' }, typeof value === 'number' ? num(value) : value), h('div', { class: 'stat-l' }, t(label)));
 }
 
-export function renderStats(el: HTMLElement, s: Stats) {
+export function renderStats(el: HTMLElement, s: Stats, history: string[] = []) {
   const top = s.by_activity.slice(0, 8);
   const max = Math.max(1, ...top.map(([, n]) => n));
   el.replaceChildren(
     h('h2', {}, s.name),
+    ...(history.length ? [h('p', { class: 'muted small town-history' }, history.join(' · '))] : []),
     h(
       'div',
       { class: 'stats-grid' },
@@ -439,11 +440,34 @@ export function renderStats(el: HTMLElement, s: Stats) {
       stat('wages paid', money(s.wages_yesterday_cents, 0)),
       stat('avg savings', money(s.avg_money_cents, 0)),
     ),
-    ...constructionSection(s.construction),
     ...techSection(s.technology),
     ...safetySection(s.safety),
     ...economySection(s.economy),
     ...demographySection(s.demography),
+  );
+}
+
+/** Building sites elsewhere, from the summaries of the other towns. */
+export interface OtherWorks {
+  name: string;
+  sites: number;
+  go: () => void;
+}
+
+/** The "Works" tab: what is being built in this town, and where else. */
+export function renderWorks(el: HTMLElement, s: Stats, others: OtherWorks[]) {
+  const rows = others.map((o) => {
+    const a = h('a', { href: '#' }, o.name);
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      o.go();
+    });
+    return h('div', { class: 'act' }, a, h('span', { class: 'act-n' }, o.sites === 1 ? t('1 building site') : t('{n} building sites', { n: o.sites })));
+  });
+  el.replaceChildren(
+    h('h2', {}, s.name),
+    ...constructionSection(s.construction),
+    ...(rows.length ? [h('h3', {}, t('Other towns')), h('div', { class: 'acts' }, ...rows)] : []),
   );
 }
 

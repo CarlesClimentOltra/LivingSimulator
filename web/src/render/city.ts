@@ -420,6 +420,26 @@ export class City {
     this.drawSites();
   }
 
+  /** Building sites with their overall progress, in world coordinates (for labels). */
+  sitePoints(): { region: number; building: number; x: number; y: number; z: number; permille: number }[] {
+    const out: { region: number; building: number; x: number; y: number; z: number; permille: number }[] = [];
+    this.siteData.forEach((arr, ri) => {
+      const s = this.statics[ri];
+      if (!arr || !s) return;
+      const [ox, oz] = s.info.origin;
+      for (let o = 0; o + SITE_STRIDE <= arr.length; o += SITE_STRIDE) {
+        const bo = arr[o] * BUILDING_STRIDE;
+        if (bo + 4 >= s.buildings.length) continue;
+        const d = this.content.buildings[arr[o + 1]];
+        const [x, y, bw, bd] = [s.buildings[bo + 1], s.buildings[bo + 2], s.buildings[bo + 3], s.buildings[bo + 4]];
+        const permille = arr[o + 5];
+        const full = d && d.roof !== 'None' ? BASE_H + d.floors * FLOOR_H : 0.3;
+        out.push({ region: s.info.id, building: arr[o], x: ox + x + bw / 2, y: full * Math.max(0.2, permille / 1000) + 0.8, z: oz + y + bd / 2, permille });
+      }
+    });
+    return out;
+  }
+
   private drawSites() {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -775,19 +795,15 @@ export class City {
   }
 
   /**
-   * Far towns (not downloaded): a pale ground square and a cluster of grey blocks whose
+   * Far towns (not downloaded): a cluster of grey blocks on the lawn whose
    * number follows the population, enough to read the world map from far away.
    */
   private addImpostors(statics: RegionStatic[]) {
     const far = this.meta.filter((m) => !statics.some((s) => s.info.id === m.id));
     if (!far.length) return;
-    const ground = weatherize(new THREE.MeshLambertMaterial({ color: 0xa5c98a }));
     const blocks: THREE.Matrix4[] = [];
     const q = new THREE.Quaternion();
     for (const m of far) {
-      const g = new THREE.Mesh(new THREE.PlaneGeometry(m.size, m.size).rotateX(-Math.PI / 2), ground);
-      g.position.set(m.origin[0] + m.size / 2, 0.01, m.origin[1] + m.size / 2);
-      this.layer.add(g);
       const n = Math.min(400, Math.max(12, Math.round(m.population / 40)));
       const spread = Math.min(m.size * 0.45, 25 + Math.sqrt(n) * 7);
       for (let k = 0; k < n; k++) {
@@ -913,9 +929,8 @@ export class City {
   }
 
   /**
-   * Land around the towns: a large field of farmland, meadows and bare earth with
-   * scattered woods, so that the world never looks like it floats in the sky. This land is
-   * where towns will expand (Phase 4).
+   * Land around the towns: one flat lawn with scattered woods, so that the world never
+   * looks like it floats in the sky. This land is where towns will expand (Phase 4).
    */
   private addLand(statics: RegionStatic[]) {
     // Every town, downloaded or not.
@@ -933,41 +948,29 @@ export class City {
     const margin = 2500;
     const x0 = minX - margin, z0 = minZ - margin;
     const w = maxX - minX + 2 * margin, d = maxZ - minZ + 2 * margin;
-    // A tiling texture of 8x8-tile parcels: meadow, crops, ploughed earth, darker grass.
-    const P = 64; // parcels per texture side
-    const px = 8; // pixels per parcel
-    const data = new Uint8Array(P * px * P * px * 4);
-    const palette: [number, number, number][] = [
-      [134, 196, 98], [140, 200, 102], [128, 190, 94], [136, 194, 100], [122, 184, 90], [130, 192, 96], // meadows
-      [200, 184, 112], [190, 172, 100], // crops
-      [160, 128, 88], // ploughed earth
-      [112, 170, 82], // rough grass
-    ];
-    for (let py = 0; py < P; py++) {
-      for (let pxl = 0; pxl < P; pxl++) {
-        const c = palette[Math.floor(hash(pxl, py, 41) * palette.length)];
-        const stripes = c[0] > 140 && c[1] < 190 && hash(pxl, py, 42) < 0.7;
-        for (let y = 0; y < px; y++) {
-          for (let x = 0; x < px; x++) {
-            const i = ((py * px + y) * P * px + pxl * px + x) * 4;
-            const edge = x === 0 || y === 0;
-            const k = stripes && y % 2 === 0 ? -12 : 0;
-            const n = (hash(pxl * px + x, py * px + y, 43) - 0.5) * 5;
-            data[i] = Math.max(0, Math.min(255, c[0] + k + n - (edge ? 18 : 0)));
-            data[i + 1] = Math.max(0, Math.min(255, c[1] + k + n - (edge ? 10 : 0)));
-            data[i + 2] = Math.max(0, Math.min(255, c[2] + k + n - (edge ? 14 : 0)));
-            data[i + 3] = 255;
-          }
-        }
+    // The same grass as inside the towns (one texel per tile, the same per-tile noise), so
+    // the world reads as one flat lawn and the towns as what is built on it.
+    const T = 256;
+    const data = new Uint8Array(T * T * 4);
+    const [gr, gg, gb] = TILE_COLORS[0];
+    for (let y = 0; y < T; y++) {
+      for (let x = 0; x < T; x++) {
+        const i = (y * T + x) * 4;
+        const v = (hash(x, y) - 0.5) * 14;
+        data[i] = Math.max(0, Math.min(255, gr + v));
+        data[i + 1] = Math.max(0, Math.min(255, gg + v));
+        data[i + 2] = Math.max(0, Math.min(255, gb + v));
+        data[i + 3] = 255;
       }
     }
-    const tex = new THREE.DataTexture(data, P * px, P * px, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(data, T, T, THREE.RGBAFormat);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.repeat.set(w / (P * 28), d / (P * 28));
+    tex.repeat.set(w / T, d / T);
+    tex.anisotropy = 4;
     tex.needsUpdate = true;
     const g = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2);
     const land = new THREE.Mesh(g, weatherize(new THREE.MeshLambertMaterial({ map: tex })));

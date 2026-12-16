@@ -10,18 +10,19 @@
   </head>
   <body>
     <div id="view"></div>
-    <div id="labels" class="hidden"></div>
+    <div id="sites" class="hidden"></div>
     <div id="places" class="hidden"></div>
     <header id="topbar">
       <div class="brand"><span class="logo">▦</span> Living Simulator</div>
       <div id="clock"><span id="time">--:--</span><span id="date" data-i18n="Loading…">Loading…</span></div>
-      <nav id="regions"></nav>
       <button id="settings-btn" class="btn icon" aria-label="Settings" data-i18n-label="Settings" title="Settings">⚙</button>
     </header>
     <aside id="side">
       <button id="side-toggle" class="btn icon" aria-label="Toggle panel" data-i18n-label="Toggle panel">☰</button>
+      <nav id="town-bar"></nav>
       <div id="tabs">
         <button class="btn active" data-tab="stats" data-i18n="City">City</button>
+        <button class="btn" data-tab="build" data-i18n="Works">Works</button>
         <button class="btn" data-tab="news" data-i18n="Newspaper">Newspaper</button>
       </div>
       <div id="side-body"></div>

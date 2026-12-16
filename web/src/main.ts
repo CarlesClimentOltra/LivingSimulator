@@ -17,7 +17,7 @@ import { weatherAt, weatherLabel } from './sim/weather';
 import { grassTint, Precipitation, WEATHER_UNIFORMS } from './render/weather';
 
 const precipitation = new Precipitation();
-import { h, renderAgentCard, renderBuildingCard, renderNews, renderStats, setSiteHandler, type AgentCard, type BuildingCard, type NewsLine, type Stats } from './ui/panels';
+import { h, renderAgentCard, renderBuildingCard, renderNews, renderStats, renderWorks, setSiteHandler, type AgentCard, type OtherWorks, type BuildingCard, type NewsLine, type Stats } from './ui/panels';
 import { renderProfile, type Sample } from './ui/profile';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -93,8 +93,7 @@ worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       }
       city.rebuild(m.regions);
       people.clearRoutes();
-      buildRegionButtons();
-      buildLabels();
+      buildTownBar();
       refreshSide();
       break;
     case 'busy':
@@ -148,8 +147,7 @@ function onReady(m: Manifest, content: Content, regions: RegionStatic[]) {
     stage.camera.zoom = view[2];
     stage.camera.updateProjectionMatrix();
   }
-  buildRegionButtons();
-  buildLabels();
+  buildTownBar();
   $('loading').classList.add('hidden');
   refreshSide();
   setInterval(refreshSide, 10_000);
@@ -161,70 +159,74 @@ const staticOf = (id: number) => statics.find((s) => s.info.id === id);
 function focusRegion(id: number) {
   const r = manifest.regions.find((x) => x.id === id);
   if (!r) return;
+  setActive(id);
+  stage.lookAt(r.origin[0] + r.size / 2, r.origin[1] + r.size / 2);
+  following = false;
+}
+
+/** The town the side panel talks about (follows the camera; see `trackActive`). */
+function setActive(id: number) {
   activeId = id;
   // Towns not simulated here start being simulated when the visitor goes there.
   if (!staticOf(id)?.live) worker.postMessage({ type: 'focus', region: id } satisfies ToWorker);
   if (!location.hash.includes('view=')) history.replaceState(null, '', id ? `#town=${id}` : location.pathname + location.search);
-  stage.lookAt(r.origin[0] + r.size / 2, r.origin[1] + r.size / 2);
-  following = false;
-  document.querySelectorAll<HTMLElement>('#regions [data-town]').forEach((b) => b.classList.toggle('active', Number(b.dataset.town) === id));
-  const sel = document.querySelector<HTMLSelectElement>('#regions select');
+  const sel = document.querySelector<HTMLSelectElement>('#town-bar select');
   if (sel) sel.value = String(id);
   refreshSide();
 }
 
-/** Buttons for a few towns; a drop-down list once the world has many. */
-function buildRegionButtons() {
-  const el = $('regions');
-  el.replaceChildren();
-  const towns = manifest.regions;
-  if (towns.length <= 6) {
-    for (const r of towns) {
-      const b = document.createElement('button');
-      b.className = 'btn';
-      b.dataset.town = String(r.id);
-      b.textContent = r.name;
-      b.classList.toggle('active', r.id === activeId);
-      b.addEventListener('click', () => focusRegion(r.id));
-      el.append(b);
-    }
-  } else {
-    const sel = document.createElement('select');
-    sel.className = 'btn';
-    for (const r of [...towns].sort((a, b) => b.population - a.population)) {
-      const o = document.createElement('option');
-      o.value = String(r.id);
-      o.textContent = `${r.name} (${num(r.population)})`;
-      sel.append(o);
-    }
-    sel.value = String(activeId);
-    sel.addEventListener('change', () => focusRegion(Number(sel.value)));
-    el.append(sel);
+/** When the camera wanders into another town, the panel switches to it. */
+let lastTrack = 0;
+function trackActive(now: number) {
+  if (now - lastTrack < 800 || stage.camera.zoom < 0.45) return;
+  lastTrack = now;
+  const { x, z } = stage.target;
+  const r = manifest.regions.find((m) => x >= m.origin[0] && x < m.origin[0] + m.size && z >= m.origin[1] && z < m.origin[1] + m.size);
+  if (r && r.id !== activeId) setActive(r.id);
+}
+
+function showWorld() {
+  const rs = manifest.regions;
+  const minX = Math.min(...rs.map((r) => r.origin[0]));
+  const maxX = Math.max(...rs.map((r) => r.origin[0] + r.size));
+  const minZ = Math.min(...rs.map((r) => r.origin[1]));
+  const maxZ = Math.max(...rs.map((r) => r.origin[1] + r.size));
+  stage.lookAt((minX + maxX) / 2, (minZ + maxZ) / 2);
+  // Fit every town (the camera shows roughly 1/zoom * 120 tiles across).
+  stage.camera.zoom = Math.min(0.3, 130 / Math.max(maxX - minX, maxZ - minZ, 1));
+  stage.camera.updateProjectionMatrix();
+  following = false;
+}
+
+/** Town picker and world view, tucked inside the side panel (nothing over the map). */
+function buildTownBar() {
+  const el = $('town-bar');
+  const sel = document.createElement('select');
+  sel.className = 'btn';
+  sel.setAttribute('aria-label', t('Town'));
+  for (const r of [...manifest.regions].sort((a, b) => b.population - a.population)) {
+    const o = document.createElement('option');
+    o.value = String(r.id);
+    o.textContent = `${r.name} · ${num(r.population)}`;
+    sel.append(o);
   }
+  sel.value = String(activeId);
+  sel.addEventListener('change', () => focusRegion(Number(sel.value)));
   const world = document.createElement('button');
   world.className = 'btn';
   world.textContent = t('World');
-  world.addEventListener('click', () => {
-    const rs = manifest.regions;
-    const minX = Math.min(...rs.map((r) => r.origin[0]));
-    const maxX = Math.max(...rs.map((r) => r.origin[0] + r.size));
-    const minZ = Math.min(...rs.map((r) => r.origin[1]));
-    const maxZ = Math.max(...rs.map((r) => r.origin[1] + r.size));
-    stage.lookAt((minX + maxX) / 2, (minZ + maxZ) / 2);
-    // Fit every town (the camera shows roughly 1/zoom * 120 tiles across).
-    stage.camera.zoom = Math.min(0.3, 130 / Math.max(maxX - minX, maxZ - minZ, 1));
-    stage.camera.updateProjectionMatrix();
-    following = false;
-  });
-  el.append(world);
+  world.title = t('See every town');
+  world.addEventListener('click', showWorld);
+  el.replaceChildren(sel, world);
 }
 
 // ---------------------------------------------------------------- side panel
 
-let sideTab: 'stats' | 'news' = 'stats';
+type SideTab = 'stats' | 'build' | 'news';
+let sideTab: SideTab = 'stats';
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) =>
   b.addEventListener('click', () => {
-    sideTab = b.dataset.tab as 'stats' | 'news';
+    sideTab = b.dataset.tab as SideTab;
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     refreshSide();
   }),
@@ -243,41 +245,33 @@ async function refreshSide() {
   }
   if (sideTab === 'stats') {
     const s = await ask<Stats | null>({ type: 'stats', region });
-    if (s) renderStats($('side-body'), s);
+    if (s) renderStats($('side-body'), s, townHistory(activeId));
+  } else if (sideTab === 'build') {
+    const s = await ask<Stats | null>({ type: 'stats', region });
+    if (s) renderWorks($('side-body'), s, otherWorks(activeId));
   } else {
     const n = await ask<NewsLine[] | null>({ type: 'news', region });
     if (n) renderNews($('side-body'), name, n);
   }
 }
 
-// ---------------------------------------------------------------- world map labels
+// ---------------------------------------------------------------- town history
 
-/** One label per town, shown when zoomed out: name, people and a few figures. */
-const labels: HTMLElement[] = [];
-function buildLabels() {
-  const layer = $('labels');
-  layer.replaceChildren();
-  labels.length = 0;
-  manifest.regions.forEach((m) => {
-    const sum = m.summary;
-    const parent = sum?.parent != null ? manifest.regions.find((r) => r.id === sum.parent)?.name : null;
-    const el = h(
-      'button',
-      { class: 'town-label' },
-      h('strong', {}, m.name),
-      h('span', {}, t('{n} people', { n: num(m.population) })),
-      sum ? h('span', { class: 'muted' }, t('{p}% unemployed · {n} building sites', { p: num(sum.unemployment_permille / 10, 1), n: sum.under_construction })) : null,
-      sum?.technologies ? h('span', { class: 'muted' }, t('{n} new technologies', { n: sum.technologies })) : null,
-      parent ? h('span', { class: 'muted' }, t('founded by settlers from {p}', { p: parent })) : null,
-    );
-    el.addEventListener('click', () => {
-      focusRegion(m.id);
-      stage.camera.zoom = 1;
-      stage.camera.updateProjectionMatrix();
-    });
-    layer.append(el);
-    labels.push(el);
-  });
+/** A line about where the town comes from (shown under its name in the panel). */
+function townHistory(id: number): string[] {
+  const m = manifest.regions.find((r) => r.id === id);
+  const sum = m?.summary;
+  if (!sum) return [];
+  const parent = sum.parent != null ? manifest.regions.find((r) => r.id === sum.parent)?.name : null;
+  return [parent ? t('founded by settlers from {p}', { p: parent }) : '', sum.technologies ? t('{n} new technologies', { n: sum.technologies }) : ''].filter(Boolean);
+}
+
+/** Building sites in the other towns (from their summaries), to jump there. */
+function otherWorks(id: number): OtherWorks[] {
+  return manifest.regions
+    .filter((m) => m.id !== id && (m.summary?.under_construction ?? 0) > 0)
+    .sort((a, b) => (b.summary?.under_construction ?? 0) - (a.summary?.under_construction ?? 0))
+    .map((m) => ({ name: m.name, sites: m.summary!.under_construction, go: () => focusRegion(m.id) }));
 }
 
 // ---------------------------------------------------------------- place names
@@ -343,29 +337,36 @@ function sendView(now: number) {
   worker.postMessage({ type: 'view', x, z, r } satisfies ToWorker);
 }
 
-const tmpV = new THREE.Vector3();
-function updateLabels() {
-  const show = stage.camera.zoom < 0.45;
-  $('labels').classList.toggle('hidden', !show);
+/** A small percentage over every building site near the camera. */
+const siteEls = new Map<string, HTMLElement>();
+const siteV = new THREE.Vector3();
+function updateSites() {
+  const show = stage.camera.zoom > 0.7;
+  $('sites').classList.toggle('hidden', !show);
   if (!show) return;
   const rect = stage.renderer.domElement.getBoundingClientRect();
-  // Biggest towns first; a label that would overlap one already shown is hidden.
-  const order = manifest.regions.map((_, i) => i).sort((a, b) => manifest.regions[b].population - manifest.regions[a].population);
-  const shown: [number, number][] = [];
-  for (const i of order) {
-    const m = manifest.regions[i];
-    const el = labels[i];
-    if (!el) continue;
-    tmpV.set(m.origin[0] + m.size / 2, 2, m.origin[1] + m.size / 2).project(stage.camera);
-    const x = ((tmpV.x + 1) / 2) * rect.width;
-    const y = ((1 - tmpV.y) / 2) * rect.height;
-    const onScreen = Math.abs(tmpV.x) <= 1.1 && Math.abs(tmpV.y) <= 1.1;
-    const free = shown.every(([sx, sy]) => Math.abs(sx - x) > 190 || Math.abs(sy - y) > 90);
-    const visible = onScreen && free;
-    el.style.display = visible ? '' : 'none';
-    if (!visible) continue;
-    shown.push([x, y]);
-    el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  const seen = new Set<string>();
+  for (const p of city.sitePoints()) {
+    siteV.set(p.x, p.y, p.z).project(stage.camera);
+    if (Math.abs(siteV.x) > 1.05 || Math.abs(siteV.y) > 1.05) continue;
+    const key = `${p.region}/${p.building}`;
+    seen.add(key);
+    let el = siteEls.get(key);
+    if (!el) {
+      el = h('button', { class: 'site-label', title: t('Construction site') });
+      el.addEventListener('click', () => openSite(p.region, p.building));
+      $('sites').append(el);
+      siteEls.set(key, el);
+    }
+    const txt = `${Math.round(p.permille / 10)}%`;
+    if (el.textContent !== txt) el.textContent = txt;
+    el.style.transform = `translate(${((siteV.x + 1) / 2) * rect.width}px, ${((1 - siteV.y) / 2) * rect.height}px) translate(-50%, -100%)`;
+  }
+  for (const [k, el] of siteEls) {
+    if (!seen.has(k)) {
+      el.remove();
+      siteEls.delete(k);
+    }
   }
 }
 
@@ -456,8 +457,10 @@ async function openBuilding(region: number, building: number) {
   $('card').classList.remove('hidden');
 }
 
-setSiteHandler((b) => {
-  const s = staticOf(activeId);
+setSiteHandler((b) => openSite(activeId, b));
+
+function openSite(region: number, b: number) {
+  const s = staticOf(region);
   if (!s) return;
   openBuilding(s.info.id, b);
   const o = b * 9;
@@ -466,7 +469,7 @@ setSiteHandler((b) => {
     stage.camera.zoom = 2.5;
     stage.camera.updateProjectionMatrix();
   }
-});
+}
 
 function closeCard() {
   selected = null;
@@ -550,8 +553,9 @@ function frame() {
   } else {
     marker.visible = false;
   }
-  updateLabels();
+  updateSites();
   updatePlaces();
+  trackActive(now);
   city.setNight(stage.night.value);
   sendView(now);
   $('time').textContent = formatClock(t);
@@ -612,8 +616,7 @@ onLang(() => {
   for (const el of placeEls.values()) el.remove();
   placeEls.clear();
   if (!manifest) return;
-  buildRegionButtons();
-  buildLabels();
+  buildTownBar();
   refreshSide();
   const cardOpen = !$('card').classList.contains('hidden');
   if (selected && !profile.classList.contains('hidden')) openProfile(selected.region, selected.agent);

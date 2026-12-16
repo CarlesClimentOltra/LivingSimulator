@@ -121,8 +121,8 @@ export const F_VISITOR = 2;
 export const F_FEMALE = 4;
 export const F_CAR = 8;
 export const BUILDING_STRIDE = 9;
-/** Site layout: building, target def, phase (1 foundation, 2 structure, 3 roof), phase ‰, working. */
-export const SITE_STRIDE = 5;
+/** Site layout: building, target def, phase (1 foundation, 2 structure, 3 roof), phase ‰, working, overall ‰. */
+export const SITE_STRIDE = 6;
 /** Incident layout: building, crime, tick, status (0 open … 6 unsolved). */
 export const INCIDENT_STRIDE = 4;
 export const PATROL_STRIDE = 4;

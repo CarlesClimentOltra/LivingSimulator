@@ -33,7 +33,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1a33; }
 #clock { display: flex; gap: 10px; align-items: baseline; }
 #time { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #date { color: var(--muted); font-size: 13px; }
-#regions { display: flex; gap: 6px; }
 #side {
   position: fixed; top: 72px; right: 12px; width: 320px; max-height: calc(100% - 130px); overflow: auto;
   background: var(--bg); border-radius: var(--radius); padding: 12px; backdrop-filter: blur(6px);
@@ -129,16 +128,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1a33; }
 .incident { margin: 6px 0; font-size: 13px; }
 .incident a { color: #ffd54f; }
 
-/* World map (Phase 6) */
-#labels { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
-#labels.hidden { display: none; }
-.town-label {
+/* Town picker (inside the side panel) */
+#town-bar { display: flex; gap: 6px; margin: 0 40px 8px 0; }
+#town-bar select { flex: 1; min-width: 0; }
+#side.collapsed #town-bar { display: none; }
+.town-history { margin: -4px 0 8px; }
+.acts a { color: var(--accent); }
+
+/* Progress over building sites */
+#sites { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+#sites.hidden { display: none; }
+.site-label {
   position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; gap: 1px;
-  padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(20, 24, 33, 0.82); color: #fff; font: inherit; font-size: 12px; white-space: nowrap;
+  padding: 1px 6px; border-radius: 999px; border: 0;
+  background: rgba(236, 120, 40, 0.92); color: #fff; font: inherit; font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
-.town-label strong { font-size: 14px; }
 
 /* Technology (Phase 7) */
 .tech { margin: 8px 0; padding-left: 2px; }

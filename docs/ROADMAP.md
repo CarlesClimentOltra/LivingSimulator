@@ -411,6 +411,13 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   publishes 48 h ahead (GitHub ran the 20-minute schedule only a few times a day).
   `cargo run --release -p livingsim-core --features parallel --example growth` prints
   these figures for backups or a simulated future.
+- **A calmer map.** The town cards over the map and the town buttons in the top bar are
+  gone: the side panel (☰) has a town picker, a World button and a new *Works* tab with
+  every building site (progress, phase, who pays) plus the sites of the other towns; the
+  panel follows the town the camera is over, and a town's origin and technologies sit
+  under its name. The land around the towns is one flat lawn of the same grass as inside
+  them (no more patchwork fields or pale squares under far towns), and each building
+  site shows a small percentage badge that opens it.
 
 ## Continuous tracks (all phases)
 

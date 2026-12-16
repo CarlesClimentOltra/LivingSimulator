@@ -40,10 +40,11 @@ pub fn buildings_packed(r: &Region) -> Vec<u32> {
 }
 
 /// u32 values per building site in [`sites_packed`].
-pub const SITE_STRIDE: usize = 5;
+pub const SITE_STRIDE: usize = 6;
 
 /// Building sites: building, target def, phase (1 foundation, 2 structure, 3 roof),
-/// progress of that phase (‰), and 1 while the phase is under way (0 waiting for money).
+/// progress of that phase (‰), 1 while the phase is under way (0 waiting for money), and
+/// the progress of the whole project (‰).
 pub fn sites_packed(r: &Region) -> Vec<u32> {
     use crate::systems::construction::{Phase, Work};
     let mut out = Vec::new();
@@ -75,6 +76,7 @@ pub fn sites_packed(r: &Region) -> Vec<u32> {
             code,
             local,
             (p.phase != Phase::Planned) as u32,
+            p.progress(),
         ]);
     }
     out
