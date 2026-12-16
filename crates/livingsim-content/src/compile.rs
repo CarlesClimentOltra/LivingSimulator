@@ -601,6 +601,17 @@ pub fn compile(raw: &RawContent) -> Result<Content, ContentError> {
             min_price_permille: e.price_bounds_permille.0.max(1),
             max_price_permille: e.price_bounds_permille.1.max(e.price_bounds_permille.0),
             spending_reference_savings_cents: e.spending_reference_savings_cents.max(1),
+            comfort_savings_cents: e.comfort_savings_cents.max(0),
+            big_purchase_permille: e.big_purchase_permille.min(1000),
+            big_purchase_local_permille: e.big_purchase_local_permille.min(1000),
+            home_price_rent_months: e.home_price_rent_months.max(1),
+            down_payment_permille: e.down_payment_permille.clamp(0, 1000),
+            mortgage_months: e.mortgage_months.max(1),
+            mortgage_interest_permille: e.mortgage_interest_permille.max(0),
+            home_purchase_permille: e.home_purchase_permille.min(1000),
+            rent_step_permille: e.rent_step_permille.clamp(0, 500),
+            rent_tight_permille: e.rent_tight_permille,
+            rent_loose_permille: e.rent_loose_permille.max(e.rent_tight_permille),
         },
         None => {
             ctx.err("economy.ron is missing");

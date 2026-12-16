@@ -33,7 +33,7 @@ env:
   WASM_BINDGEN_VERSION: 0.2.130
   # How far ahead of real time the world is published: visitors keep watching even if
   # scheduled runs are delayed this long.
-  LEAD_HOURS: 24
+  LEAD_HOURS: 48
   BACKUP_RELEASE: world-backups
 
 jobs:

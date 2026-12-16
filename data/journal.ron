@@ -58,6 +58,9 @@
         "released": "Was released from jail.",
         "moved_after_crime": "Moved to a new home after the burglary.",
         "witnessed": "Saw something happen at {place} and told the police.",
+        "big_purchase": "Spent {amount} on a big purchase for the home.",
+        "bought_home": "Bought their home at {place}, with a mortgage.",
+        "paid_off_mortgage": "Paid off the mortgage: the home is all theirs now.",
     },
     news: {
         "daily_summary": ("Another day in {city}", "{n} trips were made around town yesterday."),

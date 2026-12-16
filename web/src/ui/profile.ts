@@ -180,7 +180,7 @@ function wealthStrip(c: AgentCard): HTMLElement | null {
 function moneyBars(c: AgentCard): HTMLElement {
   const rows: [string, number, string][] = [
     ['Monthly pay', c.income_month_cents, 'pay'],
-    ['Rent (household)', c.rent_cents, 'rent'],
+    [c.housing.includes('mortgage') ? 'Mortgage (household)' : 'Rent (household)', c.rent_cents, 'rent'],
   ];
   const max = Math.max(1, ...rows.map((r) => r[1]));
   return h(

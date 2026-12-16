@@ -326,10 +326,12 @@ simulated days** (about a second for a city in WASM), using the logged messages.
 
 Consequences:
 
-* The cron can be up to ~24 hours late (or fail several times) with *zero* visible effect.
+* The cron can be up to ~48 hours late (or fail several times) with *zero* visible effect.
   The steady-state compute is the same as without lead: every run simulates ~20 min of
-  real time worth of ticks; it is just shifted 24 h into the future.
-* If the frontier is ever reached (runner down > 24 h), the browser keeps going by
+  real time worth of ticks; it is just shifted 48 h into the future.
+  (GitHub runs the 20-minute schedule only a few times a day, with gaps of up to
+  ~20 hours seen in practice, hence 48 h rather than 24 h.)
+* If the frontier is ever reached (runner down > 48 h), the browser keeps going by
   simulating the region *closure* it needs (for the MVP with 1–2 regions that is simply
   "all regions"); past a configurable cost it shows a "the world is catching up" notice.
 * **The future is public**: someone reading the raw files could know what happens in the
@@ -701,7 +703,7 @@ changing code.
 
 ## 15. Open questions
 
-1. ⚠ **Runner runs ahead** (`LEAD = 24 h`) and the consequence that the near future is
+1. ⚠ **Runner runs ahead** (`LEAD = 48 h`) and the consequence that the near future is
    public (§5.3). Alternative: no lead, and clients simulate the neighbour closure.
 2. ⚠ **Inter-region latency of one window** (1 sim hour) between emitting and delivering a
    message (§5.1). Intercity trips are not affected (arrival is computed analytically), but

@@ -231,6 +231,17 @@ pub struct Economy {
     /// (min, max) price relative to the base price.
     pub price_bounds_permille: (u16, u16),
     pub spending_reference_savings_cents: i64,
+    pub comfort_savings_cents: i64,
+    pub big_purchase_permille: u32,
+    pub big_purchase_local_permille: u32,
+    pub home_price_rent_months: i64,
+    pub down_payment_permille: i64,
+    pub mortgage_months: u16,
+    pub mortgage_interest_permille: i64,
+    pub home_purchase_permille: u32,
+    pub rent_step_permille: i64,
+    pub rent_tight_permille: u32,
+    pub rent_loose_permille: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

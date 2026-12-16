@@ -84,6 +84,9 @@ pub enum TenureKind {
     Municipal = 1,
     Agency = 2,
     PrivateLandlord = 3,
+    /// Bought with a mortgage from a bank outside the region: `rent` is the monthly
+    /// payment and `landlord` the payments still due.
+    Mortgage = 4,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -822,8 +825,10 @@ impl Region {
         self.supply_chain(t);
         self.adjust_prices();
         self.public_spending();
+        self.big_purchases(t);
         if date(t).day == 1 && t >= TICKS_PER_DAY {
             self.monthly(t);
+            self.housing_market(t);
         }
         self.labour_market(t);
         self.sample_history(t);
@@ -1142,11 +1147,17 @@ impl Region {
                 continue;
             }
             let tn = self.systems.economy.tenure[h].clone();
-            if tn.kind == TenureKind::Owner {
+            if tn.kind == TenureKind::Owner || tn.kind == TenureKind::Mortgage {
                 let tax = econ
                     .property_tax_cents
                     .min(self.agents.money[p as usize].max(0));
                 self.transfer(Account::Agent(p), Account::Treasury, tax);
+            }
+            if tn.kind == TenureKind::Owner {
+                continue;
+            }
+            if tn.kind == TenureKind::Mortgage {
+                self.pay_mortgage(h, p, t);
                 continue;
             }
             if self.agents.money[p as usize] < tn.rent {
@@ -1214,6 +1225,14 @@ impl Region {
             tax = tax.saturating_sub(10).max(econ.min_income_tax_permille);
         }
         self.systems.economy.income_tax_permille = tax;
+        // A town hall with far more than it needs (over six months of spending saved,
+        // e.g. after selling many municipal homes) spends a fifth of the excess on public
+        // works by outside contractors.
+        let e = &self.systems.economy;
+        if e.treasury > month * 6 {
+            let works = (e.treasury - month * 6) / 5;
+            self.transfer(Account::Treasury, Account::World, works);
+        }
         let id = self.id as u32;
         let treasury_dollars =
             (self.systems.economy.treasury / 100).clamp(0, u32::MAX as i64) as u32;
@@ -1231,6 +1250,254 @@ impl Region {
                 n: tax as u32,
             });
         }
+    }
+
+    /// A mortgage payment to the bank (outside the region). Six missed payments in a row and
+    /// the bank takes the home back; the family stays as municipal tenants.
+    fn pay_mortgage(&mut self, h: usize, p: AgentId, t: Tick) {
+        let tn = self.systems.economy.tenure[h].clone();
+        if self.agents.money[p as usize] < tn.rent {
+            let arrears = tn.arrears.saturating_add(1);
+            let tn = &mut self.systems.economy.tenure[h];
+            tn.arrears = arrears;
+            if arrears >= 6 {
+                tn.kind = TenureKind::Municipal;
+                tn.landlord = NONE;
+                tn.arrears = 0;
+            }
+            self.journal(p, t, JournalKind::MissedRent, 0, 0);
+            return;
+        }
+        self.transfer(Account::Agent(p), Account::World, tn.rent);
+        let left = tn.landlord.saturating_sub(1);
+        let tn = &mut self.systems.economy.tenure[h];
+        tn.arrears = 0;
+        if left == 0 {
+            tn.kind = TenureKind::Owner;
+            tn.landlord = NONE;
+            tn.rent = 0;
+            self.journal(p, t, JournalKind::PaidOffMortgage, 0, 0);
+        } else {
+            tn.landlord = left;
+        }
+    }
+
+    /// Big purchases (furniture, appliances, holidays…): once a month, on a day of their
+    /// own, each adult spends part of the savings they have above a comfortable cushion.
+    /// Some of it is sold by local shops and businesses, the rest leaves as imports.
+    fn big_purchases(&mut self, t: Tick) {
+        let econ = &content().economy;
+        if econ.big_purchase_permille == 0 {
+            return;
+        }
+        let day = t / TICKS_PER_DAY;
+        let sellers: Vec<u32> = self
+            .systems
+            .economy
+            .firms
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| {
+                f.open
+                    && matches!(
+                        f.kind,
+                        FirmKind::Shop | FirmKind::FoodService | FirmKind::Leisure
+                    )
+            })
+            .map(|(i, _)| i as u32)
+            .collect();
+        for a in 0..self.agents.len() as u32 {
+            if !(a as u64 + day as u64).is_multiple_of(30) {
+                continue;
+            }
+            let i = a as usize;
+            if !self.agents.alive(a)
+                || self.agents.is_visitor(a)
+                || self.agents.act[i] == ACT_FREE_SLOT
+                || age_years(self.agents.birth[i], t) < 18
+            {
+                continue;
+            }
+            let excess = self.agents.money[i] - econ.comfort_savings_cents;
+            if excess <= 0 {
+                continue;
+            }
+            let spend = excess * econ.big_purchase_permille as i64 / 1000;
+            if spend < 1000 {
+                continue;
+            }
+            let local = if sellers.is_empty() {
+                0
+            } else {
+                spend * econ.big_purchase_local_permille as i64 / 1000
+            };
+            if local > 0 {
+                let f = sellers[(keyed(self.seed, a as u64, day as u64, 0xB16)
+                    % sellers.len() as u64) as usize];
+                let tax = self.sales_tax_of(local);
+                self.transfer(Account::Agent(a), Account::Firm(f), local - tax);
+                self.transfer(Account::Agent(a), Account::Treasury, tax);
+                let fm = &mut self.systems.economy.firms[f as usize];
+                fm.revenue_today += local - tax;
+                fm.customers_today += 1;
+                self.systems.economy.today.sales_tax += tax;
+                self.systems.economy.today.service_sales += local;
+            }
+            self.transfer(Account::Agent(a), Account::World, spend - local);
+            self.systems.economy.today.imports += spend - local;
+            if spend >= 50_000 {
+                self.journal(
+                    a,
+                    t,
+                    JournalKind::BigPurchase,
+                    0,
+                    spend.min(u32::MAX as i64) as u32,
+                );
+            }
+        }
+    }
+
+    /// Monthly: renters who can afford it buy their home with a mortgage, and rents follow
+    /// how many homes are free.
+    fn housing_market(&mut self, t: Tick) {
+        let c = content();
+        let econ = &c.economy;
+        let day = t / TICKS_PER_DAY;
+        // Who would sign: the household's adult (25–60) with the most money.
+        let mut payer = vec![NONE; self.households.len()];
+        for a in 0..self.agents.len() as u32 {
+            let i = a as usize;
+            let h = self.agents.household[i];
+            if h == NONE
+                || !self.agents.alive(a)
+                || self.agents.is_visitor(a)
+                || !(25..=60).contains(&age_years(self.agents.birth[i], t))
+            {
+                continue;
+            }
+            let p = &mut payer[h as usize];
+            if *p == NONE || self.agents.money[i] > self.agents.money[*p as usize] {
+                *p = a;
+            }
+        }
+        for h in 0..self.households.len().min(self.systems.economy.tenure.len()) {
+            let p = payer[h];
+            let tn = self.systems.economy.tenure[h].clone();
+            if p == NONE
+                || self.households.members[h] == 0
+                || tn.arrears > 0
+                || matches!(tn.kind, TenureKind::Owner | TenureKind::Mortgage)
+                || tn.rent <= 0
+            {
+                continue;
+            }
+            let price = tn.rent * econ.home_price_rent_months;
+            let down = price * econ.down_payment_permille / 1000;
+            // A cushion of three months' rent besides the down payment.
+            if self.agents.money[p as usize] < down + tn.rent * 3 {
+                continue;
+            }
+            if keyed(self.seed, h as u64, day as u64, 0x4D07) % 1000
+                >= econ.home_purchase_permille as u64
+            {
+                continue;
+            }
+            // The seller is whoever rents the home out; the bank lends the rest.
+            let seller = match tn.kind {
+                TenureKind::Agency => Account::Firm(tn.landlord),
+                TenureKind::PrivateLandlord
+                    if tn.landlord != NONE
+                        && self.agents.alive(tn.landlord)
+                        && !self.agents.is_visitor(tn.landlord) =>
+                {
+                    Account::Agent(tn.landlord)
+                }
+                _ => Account::Treasury,
+            };
+            let loan = price - down;
+            let months = econ.mortgage_months as i64;
+            let interest = loan * econ.mortgage_interest_permille * months / 12 / 1000 / 2;
+            let payment = ((loan + interest) / months).max(1) / 100 * 100;
+            self.transfer(Account::Agent(p), seller, down);
+            self.transfer(Account::World, seller, loan);
+            if let Account::Firm(f) = seller {
+                self.systems.economy.firms[f as usize].revenue_today += price;
+            }
+            let tn = &mut self.systems.economy.tenure[h];
+            tn.kind = TenureKind::Mortgage;
+            tn.landlord = econ.mortgage_months as u32;
+            tn.rent = payment;
+            tn.arrears = 0;
+            let home = self.households.home[h];
+            self.journal(p, t, JournalKind::BoughtHome, 0, home);
+        }
+        // Rents follow demand.
+        let (free, total) = self.homes_free_and_total();
+        let free_permille = free as u64 * 1000 / total.max(1) as u64;
+        let step = if free_permille < econ.rent_tight_permille as u64 {
+            econ.rent_step_permille
+        } else if free_permille > econ.rent_loose_permille as u64 {
+            -econ.rent_step_permille
+        } else {
+            0
+        };
+        if step != 0 {
+            for tn in self.systems.economy.tenure.iter_mut() {
+                if matches!(tn.kind, TenureKind::Owner | TenureKind::Mortgage) || tn.arrears > 0 {
+                    continue;
+                }
+                tn.rent = (tn.rent + tn.rent * step / 1000) / 100 * 100;
+            }
+        }
+    }
+
+    /// Dwellings without a household, and all dwellings.
+    pub fn homes_free_and_total(&self) -> (u32, u32) {
+        let mut used = vec![0u16; self.buildings.len()];
+        for h in 0..self.households.len() {
+            if self.households.members[h] > 0 {
+                used[self.households.home[h] as usize] += 1;
+            }
+        }
+        let c = content();
+        let mut free = 0;
+        let mut total = 0;
+        for b in 0..self.buildings.len() {
+            let d = c.buildings[self.buildings.def[b] as usize].dwellings;
+            total += d as u32;
+            free += d.saturating_sub(used[b]) as u32;
+        }
+        (free, total)
+    }
+
+    /// How rents compare with what a home would rent for when first let (‰, at least
+    /// 1000): new tenants pay the going rate.
+    pub(crate) fn rent_level_permille(&self) -> i64 {
+        let c = content();
+        let (cx, cy) = (self.map.width as i64 / 2, self.map.height as i64 / 2);
+        let half = (self.map.width as i64 / 2).max(1);
+        let mut paid: i64 = 0;
+        let mut base: i64 = 0;
+        for (h, tn) in self.systems.economy.tenure.iter().enumerate() {
+            if matches!(tn.kind, TenureKind::Owner | TenureKind::Mortgage)
+                || h >= self.households.len()
+                || self.households.members[h] == 0
+            {
+                continue;
+            }
+            let home = self.households.home[h] as usize;
+            let def = &c.buildings[self.buildings.def[home] as usize];
+            let dist = ((self.buildings.door_x[home] as i64 - cx).abs()
+                + (self.buildings.door_y[home] as i64 - cy).abs())
+            .min(half * 2);
+            let location = 1300 - 600 * dist / (half * 2);
+            paid += tn.rent;
+            base += def.rent_cents * location / 1000;
+        }
+        if base == 0 {
+            return 1000;
+        }
+        (paid * 1000 / base).clamp(1000, 3000)
     }
 
     /// Daily payroll per firm at full attendance (one shift per employee).
@@ -1381,6 +1648,28 @@ impl Region {
                 subject: b,
                 n: 0,
             });
+        }
+
+        // Growth: once a month, a profitable firm with every position filled and cash to
+        // spare opens more positions, up to what its building can hold (5% of it at a
+        // time). When buildings are full, unemployment rises and the town builds new
+        // workplaces (see construction).
+        if date(t).day == 1 {
+            for f in 0..nf {
+                let fm = &self.systems.economy.firms[f];
+                if !fm.is_private() || !fm.open || fm.profit_avg <= 0 || fm.cash < payroll[f] * 30 {
+                    continue;
+                }
+                let def = &c.buildings[self.buildings.def[fm.building as usize] as usize];
+                let capacity: u32 = def.jobs.iter().map(|j| j.count as u32).sum();
+                let have = staff[f].len() as u32 + self.remote_staff_of(f as u32) as u32;
+                let positions = fm.positions as u32;
+                if have < positions || positions >= capacity {
+                    continue;
+                }
+                let step = (capacity / 20).max(1);
+                self.systems.economy.firms[f].positions = (positions + step).min(capacity) as u16;
+            }
         }
 
         // Hiring: open firms that can afford it fill vacancies with job seekers.
@@ -1543,7 +1832,7 @@ impl Region {
         let rents: Vec<i64> = e
             .tenure
             .iter()
-            .filter(|x| x.kind != TenureKind::Owner)
+            .filter(|x| x.kind != TenureKind::Owner && x.kind != TenureKind::Mortgage)
             .map(|x| x.rent)
             .collect();
         let sample = DaySample {

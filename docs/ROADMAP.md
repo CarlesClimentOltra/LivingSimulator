@@ -394,6 +394,23 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   core keeps writing English: `web/src/i18n` translates interface strings and matches
   the texts the simulation produces (diary, news, names of places, activities) back to
   the templates in `/data`, so a new language is one dictionary file (`i18n/es.ts`).
+- **Growing towns and circulating money.** A review of the shared world's daily backups
+  showed the city frozen at ~10,000 people for a year and a half while savings grew
+  sixfold: firms' positions were calibrated once at generation and never grew, so
+  there was never work for anyone new, and money had nowhere to go. Now profitable,
+  fully staffed firms open more positions each month up to their building's capacity
+  (then the town builds new workplaces, which a rich town hall may also pay for);
+  families from outside are attracted while unemployment is low (up to 6% a year) and
+  homes are planned for them ahead of time, while job seekers leave faster when there
+  is no work; adults spend part of their savings above a cushion on big purchases
+  (half to local businesses, half imported); renters who can afford it buy their home
+  with a mortgage from a bank outside the region; rents follow how many homes are free;
+  and a town hall with over six months of spending saved spends the excess on public
+  works. A simulated two years from the real world's state: Lordaporta 9,987 → 11,473,
+  Tarnstead 329 → ~460, 118 mortgages, bankruptcies nearly gone. The runner now
+  publishes 48 h ahead (GitHub ran the 20-minute schedule only a few times a day).
+  `cargo run --release -p livingsim-core --features parallel --example growth` prints
+  these figures for backups or a simulated future.
 
 ## Continuous tracks (all phases)
 
