@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { BUILDING_STRIDE, INCIDENT_STRIDE, SITE_STRIDE, type RegionStatic } from '../sim/protocol';
-import { awningColor, Batch, FLAT_ROOF, facadeColor, roofColor, seasonalTree } from './style';
+import { awningColor, Batch, FLAT_ROOF, facadeColor, pick, pickShape, roofColor, seasonalTree, styleAt } from './style';
 import { weatherize } from './weather';
 
 export const FLOOR_H = 0.36;
@@ -56,7 +56,7 @@ const TILE_COLORS: Record<number, [number, number, number]> = {
   3: [96, 101, 112], // highway
   4: [120, 196, 226], // water
   5: [170, 152, 132], // bridge
-  6: [182, 216, 152], // lot / garden
+  6: [166, 211, 134], // lot / garden
   7: [134, 198, 104], // park
   8: [222, 202, 138], // field
   9: [226, 218, 204], // plaza
@@ -77,7 +77,7 @@ function groundTexture(tiles: Uint8Array, w: number, h: number): THREE.DataTextu
     for (let tx = 0; tx < w; tx++) {
       const k = tiles[ty * w + tx];
       const base = TILE_COLORS[k] ?? TILE_COLORS[0];
-      const v = k === 0 || k === 7 ? (hash(tx, ty) - 0.5) * 14 : k === 4 ? (hash(tx, ty, 3) - 0.5) * 8 : 0;
+      const v = k === 0 || k === 7 ? (hash(tx, ty) - 0.5) * 6 : k === 4 ? (hash(tx, ty, 3) - 0.5) * 8 : 0;
       // Lots along a street get a pavement (buildings stand back from it).
       const pavement = k === 6 && (isRoad(at(tx - 1, ty)) || isRoad(at(tx + 1, ty)) || isRoad(at(tx, ty - 1)) || isRoad(at(tx, ty + 1)));
       const road = isRoad(k);
@@ -164,6 +164,22 @@ function prism(): THREE.BufferGeometry {
   const D = [-0.5, 0, -0.5], E = [0.5, 0, -0.5], F = [0, 1, -0.5];
   void p;
   // Ridge runs along z (front/back are the gables).
+  tri(A, B, C);
+  tri(E, D, F);
+  tri(B, E, F); tri(B, F, C);
+  tri(D, A, C); tri(D, C, F);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function hipped(): THREE.BufferGeometry {
+  // Hipped roof: base 1x1 at y=0, a short ridge along z at height 1, slopes on all sides.
+  const g = new THREE.BufferGeometry();
+  const v: number[] = [];
+  const tri = (a: number[], b: number[], c: number[]) => v.push(...a, ...b, ...c);
+  const A = [-0.5, 0, 0.5], B = [0.5, 0, 0.5], E = [0.5, 0, -0.5], D = [-0.5, 0, -0.5];
+  const C = [0, 1, 0.22], F = [0, 1, -0.22];
   tri(A, B, C);
   tri(E, D, F);
   tri(B, E, F); tri(B, F, C);
@@ -540,17 +556,20 @@ export class City {
     this.bodyOwner = new Int32Array(totalBodies);
     this.expected = new Float32Array(totalBodies);
     const roofsG = new THREE.InstancedMesh(prism(), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff })), Math.max(1, gabled));
-    const roofsF = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff })), Math.max(1, flat));
+    const roofsH = new THREE.InstancedMesh(hipped(), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff })), Math.max(1, gabled));
+    const roofsF = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff })), Math.max(1, flat + gabled));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const col = new THREE.Color();
-    let bi = 0, gi = 0, fi = 0;
+    let bi = 0, gi = 0, fi = 0, hi = 0;
+    const rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
     // Details (see style.ts): plinths and shop fronts, cornices, awnings, rooftop props.
     const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const lambert = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
     const plinths = new Batch(unitBox, lambert());
     const cornices = new Batch(unitBox, lambert());
     const awnings = new Batch(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), lambert());
+    const balconies = new Batch(unitBox, lambert());
     const props = new Batch(unitBox, lambert());
     const tanks = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0), lambert());
     const commercial = ['shop', 'restaurant', 'cafe', 'bar', 'gym', 'cinema', 'real_estate'].map(tagId).filter((x) => x >= 0);
@@ -624,7 +643,11 @@ export class City {
         this.bodies.setMatrixAt(bi, m);
         const shopFront = d.tags.some((t) => commercial.includes(t));
         const ordinary = d.roof === 'Flat' && (d.dwellings > 0 || d.tags.some((t) => ordinaryTags.includes(t)));
-        facadeColor(d.color, hash(b, ri, 9), ordinary, col);
+        // Neighbourhood style (see style.ts): homes and offices take its walls and roofs.
+        const st = styleAt(s.info.id, x, y, d.floors, hash);
+        const styled = st.id !== 'classic' && (ordinary || d.dwellings > 0);
+        if (styled) col.setHex(pick(st.walls, hash(b, s.info.id, 9)));
+        else facadeColor(d.color, hash(b, ri, 9), ordinary, col);
         this.bodies.setColorAt(bi, col);
         const facade = col.getHex();
         // Which side faces the street (the lot's frontage): north if the building sits at
@@ -642,13 +665,24 @@ export class City {
             awnings.add(cx, BASE_H + FLOOR_H * 0.98, fz, w, 0.05, 0.55, awningColor(hash(b, ri, 23)), north ? Math.PI : 0, 0.35);
           }
           // Cornice and a parapet around the roof terrace.
-          const light = col.clone().lerp(new THREE.Color(0xffffff), 0.45).getHex();
+          const light = col.clone().lerp(new THREE.Color(styled ? st.trim : 0xffffff), 0.45).getHex();
           cornices.add(cx, height - 0.04, cz, bw * FOOT * 1.037, 0.1, bd * FOOT * 1.037, light);
           const [pw, pd, t, ph] = [bw * FOOT * 1.037, bd * FOOT * 1.037, 0.14, 0.2];
           cornices.add(cx, height, cz - pd / 2 + t / 2, pw, ph, t, light);
           cornices.add(cx, height, cz + pd / 2 - t / 2, pw, ph, t, light);
           cornices.add(cx - pw / 2 + t / 2, height, cz, t, ph, pd, light);
           cornices.add(cx + pw / 2 - t / 2, height, cz, t, ph, pd, light);
+          // Balconies on the street side of apartment blocks, one per floor above the shops.
+          if (d.dwellings > 0 && d.floors >= 3 && hash(b, s.info.id, 24) < st.balconies) {
+            const out = north ? -1 : 1;
+            const bwid = bw * FOOT * (0.35 + hash(b, s.info.id, 25) * 0.45);
+            const rail = st.id === 'modern' ? 0x9fb4c0 : st.trim;
+            for (let f = 1; f < d.floors; f++) {
+              const yb = BASE_H + f * FLOOR_H + 0.02;
+              balconies.add(cx, yb, fz + out * 0.22, bwid, 0.06, 0.44, light);
+              balconies.add(cx, yb + 0.06, fz + out * 0.42, bwid, 0.2, 0.04, rail);
+            }
+          }
           // Rooftop: a water tank, machines and the stair hut on taller blocks.
           if (d.floors >= 3) {
             const top = height + 0.06;
@@ -684,12 +718,41 @@ export class City {
         const jobs = d.jobs.reduce((a, j) => a + j.count, 0);
         this.expected[bi] = Math.max(1, d.dwellings * 1.6 + jobs * 0.5);
         region.bodyIndex[b] = bi++;
-        if (d.roof === 'Gabled') roofColor(d.roof_color, col);
-        else col.setHex(FLAT_ROOF).offsetHSL(0, 0, (hash(b, ri, 11) - 0.5) * 0.05);
-        if (d.roof === 'Gabled') {
-          m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * FOOT * 1.085, Math.min(bw, bd) * 0.45, bd * FOOT * 1.085));
-          roofsG.setMatrixAt(gi, m);
-          roofsG.setColorAt(gi++, col);
+        const pitched = d.roof === 'Gabled';
+        const styledRoof = pitched && !st.dataRoof;
+        const shape = !pitched ? 'flat' : st.dataRoof ? 'gable' : pickShape(st.shapes, hash(b, s.info.id, 12));
+        if (styledRoof && shape !== 'flat') col.setHex(pick(st.roofs, hash(b, s.info.id, 13))).offsetHSL(0, 0, (hash(b, ri, 11) - 0.5) * 0.05);
+        else if (pitched && shape !== 'flat') roofColor(d.roof_color, col);
+        else col.setHex(styled || pitched ? st.flatRoof : FLAT_ROOF).offsetHSL(0, 0, (hash(b, ri, 11) - 0.5) * 0.05);
+        if (shape !== 'flat') {
+          const rh = Math.min(bw, bd) * st.pitch;
+          // Ridge along the street (brick, Mediterranean) or gable to the street.
+          const along = st.id === 'brick' || st.id === 'mediterranean' || (st.id === 'nordic' && hash(b, s.info.id, 14) < 0.5);
+          const sx = bw * FOOT * 1.085, sz = bd * FOOT * 1.085;
+          if (along) m.compose(new THREE.Vector3(cx, height, cz), rq, new THREE.Vector3(sz, rh, sx));
+          else m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(sx, rh, sz));
+          const im = shape === 'hip' ? roofsH : roofsG;
+          const k = shape === 'hip' ? hi++ : gi++;
+          im.setMatrixAt(k, m);
+          im.setColorAt(k, col);
+          // A chimney on some houses.
+          if (d.dwellings > 0 && hash(b, s.info.id, 15) < st.chimneys) {
+            const side = hash(b, s.info.id, 16) < 0.5 ? -1 : 1;
+            const off = Math.min(bw, bd) * FOOT * 0.22 * side;
+            const [chx, chz] = along ? [cx + off, cz] : [cx, cz + off];
+            props.add(chx, height + rh * 0.3, chz, 0.32, rh * 0.75 + 0.2, 0.32, st.id === 'nordic' ? 0xe9e4da : 0x8a4c3c);
+          }
+        } else if (pitched) {
+          // A flat roof on a house: a terrace with a low parapet.
+          m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * FOOT * 1.03, 0.08, bd * FOOT * 1.03));
+          roofsF.setMatrixAt(fi, m);
+          roofsF.setColorAt(fi++, col);
+          const pc = new THREE.Color(st.trim).getHex();
+          const [pw, pd, t, ph] = [bw * FOOT * 1.04, bd * FOOT * 1.04, 0.1, 0.16];
+          cornices.add(cx, height, cz - pd / 2 + t / 2, pw, ph, t, pc);
+          cornices.add(cx, height, cz + pd / 2 - t / 2, pw, ph, t, pc);
+          cornices.add(cx - pw / 2 + t / 2, height, cz, t, ph, pd, pc);
+          cornices.add(cx + pw / 2 - t / 2, height, cz, t, ph, pd, pc);
         } else {
           m.compose(new THREE.Vector3(cx, height, cz), q, new THREE.Vector3(bw * FOOT * 1.03, 0.08, bd * FOOT * 1.03));
           roofsF.setMatrixAt(fi, m);
@@ -748,8 +811,9 @@ export class City {
     });
     this.bodies.count = bi;
     roofsG.count = gi;
+    roofsH.count = hi;
     roofsF.count = fi;
-    for (const im of [this.bodies, roofsG, roofsF]) {
+    for (const im of [this.bodies, roofsG, roofsH, roofsF]) {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.computeBoundingSphere();
@@ -762,7 +826,7 @@ export class City {
     solarPanels.instanceMatrix.needsUpdate = true;
     solarPanels.computeBoundingSphere();
     this.layer.add(solarPanels);
-    const details = [plinths, cornices, awnings, props, tanks].map((x) => x.mesh(true));
+    const details = [plinths, cornices, awnings, props, tanks, balconies].map((x) => x.mesh(true));
     for (const im of details) this.layer.add(im);
     for (const bt of [poles, benches, basins, water, tables, umbrellas, shelters]) this.layer.add(bt.mesh(true));
     this.layer.add(paths.mesh(false));
@@ -773,12 +837,12 @@ export class City {
     this.lamps.instanceMatrix.needsUpdate = true;
     this.lamps.computeBoundingSphere();
     this.layer.add(this.lamps);
-    for (const im of [this.bodies, roofsG, roofsF]) {
+    for (const im of [this.bodies, roofsG, roofsH, roofsF]) {
       im.castShadow = true;
       im.receiveShadow = true;
     }
     // Rooftop props hide with the roofs in the cutaway view.
-    this.roofs = [roofsG, roofsF, solarPanels, details[3], details[4]];
+    this.roofs = [roofsG, roofsH, roofsF, solarPanels, details[3], details[4]];
     this.statics = statics;
     this.slabs = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -956,7 +1020,7 @@ export class City {
     for (let y = 0; y < T; y++) {
       for (let x = 0; x < T; x++) {
         const i = (y * T + x) * 4;
-        const v = (hash(x, y) - 0.5) * 14;
+        const v = (hash(x, y) - 0.5) * 6;
         data[i] = Math.max(0, Math.min(255, gr + v));
         data[i + 1] = Math.max(0, Math.min(255, gg + v));
         data[i + 2] = Math.max(0, Math.min(255, gb + v));

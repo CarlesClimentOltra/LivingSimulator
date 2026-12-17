@@ -285,6 +285,15 @@ pub struct Construction {
     pub medium_housing: Vec<String>,
     pub shops: Vec<String>,
     pub workplaces: Vec<String>,
+    /// Amenities: (building id, residents per building).
+    #[serde(default)]
+    pub amenities: Vec<(String, u32)>,
+    #[serde(default)]
+    pub amenity_projects: u8,
+    #[serde(default)]
+    pub residents_per_builder_firm: u32,
+    #[serde(default)]
+    pub builder_firm: Option<String>,
     pub daycare: String,
     pub school: String,
     pub cemetery: String,

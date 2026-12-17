@@ -862,6 +862,14 @@ pub fn compile(raw: &RawContent) -> Result<Content, ContentError> {
                 medium_housing: many(&mut ctx, &k.medium_housing),
                 shops: many(&mut ctx, &k.shops),
                 workplaces: many(&mut ctx, &k.workplaces),
+                amenities: k
+                    .amenities
+                    .iter()
+                    .map(|(id, n)| (one(&mut ctx, id), (*n).max(1)))
+                    .collect(),
+                amenity_projects: k.amenity_projects,
+                residents_per_builder_firm: k.residents_per_builder_firm,
+                builder_firm: k.builder_firm.as_ref().map(|id| one(&mut ctx, id)),
                 daycare: one(&mut ctx, &k.daycare),
                 school: one(&mut ctx, &k.school),
                 cemetery: one(&mut ctx, &k.cemetery),

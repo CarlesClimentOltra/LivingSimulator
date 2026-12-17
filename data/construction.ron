@@ -1,18 +1,18 @@
 // Construction (Phase 4): costs, pace and what the town builds when something is missing.
 // One unit of work = one builder-shift. A house (3x4 tiles, 1 floor) needs about
-// 12 * (3 + 4 + 4) = 132 units: a crew of four finishes it in ~33 workdays (~46 days),
-// i.e. about two real days. Parks and cemeteries only need the foundation (landscaping).
+// 12 * (2 + 2 + 2) = 72 units: a crew of eight finishes it in ~9 workdays (~2 weeks),
+// about half a real day. Parks and cemeteries only need the foundation (landscaping).
 (
     labour_per_unit_cents: 22000,
     materials_per_unit_cents: 15000,
-    foundation_per_tile: 3,
-    structure_per_tile_floor: 4,
-    roof_per_tile: 4,
+    foundation_per_tile: 2,
+    structure_per_tile_floor: 2,
+    roof_per_tile: 2,
     road_per_tile: 2,
-    contractor_units_per_day: 3,
-    crew_size: 4,
-    projects_per_firm: 3,
-    new_projects_per_week: 3,
+    contractor_units_per_day: 6,
+    crew_size: 8,
+    projects_per_firm: 4,
+    new_projects_per_week: 4,
 
     // When to build.
     housing_waiting_threshold: 4,
@@ -27,6 +27,19 @@
     shops: ["corner_shop"],
     // A lab when there is none yet; vertical farms once the technology is known.
     workplaces: ["office", "research_lab", "vertical_farm"],
+    // Amenities: one building per this many residents; the one furthest below its share
+    // is built next (public ones by the town hall, the rest by investors).
+    amenities: [
+        ("park", 450), ("plaza", 2000), ("library", 3000), ("swimming_pool", 4500),
+        ("gym", 2500), ("cinema", 4000), ("cafe", 260), ("restaurant", 300), ("bar", 450),
+        ("bakery", 2000), ("supermarket", 450),
+        ("police_station", 4500), ("fire_station", 5000), ("hospital", 9000),
+    ],
+    amenity_projects: 3,
+    // Another construction company for every this many residents (when the ones there are
+    // have their hands full).
+    residents_per_builder_firm: 4000,
+    builder_firm: "construction_firm",
     daycare: "daycare",
     school: "school",
     cemetery: "cemetery",

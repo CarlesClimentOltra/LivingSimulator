@@ -951,6 +951,15 @@ pub struct ConstructionDef {
     pub medium_housing: Vec<u16>,
     pub shops: Vec<u16>,
     pub workplaces: Vec<u16>,
+    /// Amenities the town builds as it grows: (building, residents per building). The one
+    /// furthest below its share is built next (cafés, parks, libraries, pools…).
+    pub amenities: Vec<(u16, u32)>,
+    /// Amenity projects under way at once.
+    pub amenity_projects: u8,
+    /// A new construction company is founded for every this many residents (0: never),
+    /// when the companies there are working at capacity.
+    pub residents_per_builder_firm: u32,
+    pub builder_firm: Option<u16>,
     pub daycare: u16,
     pub school: u16,
     pub cemetery: u16,
