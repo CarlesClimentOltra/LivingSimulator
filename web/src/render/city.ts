@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { BUILDING_STRIDE, INCIDENT_STRIDE, SITE_STRIDE, type RegionStatic } from '../sim/protocol';
 import { awningColor, Batch, FLAT_ROOF, facadeColor, pick, pickShape, roofColor, seasonalTree, styleAt } from './style';
+import { landColor, terrain } from './terrain';
 import { weatherize } from './weather';
 
 export const FLOOR_H = 0.36;
@@ -141,12 +142,49 @@ function groundTexture(tiles: Uint8Array, w: number, h: number): THREE.DataTextu
   return tex;
 }
 
-function groundQuad(w: number, h: number): THREE.BufferGeometry {
+/**
+ * A grid of (nx+1) x (nz+1) vertices `step` apart from (x0, z0) on the sim plane, bent and
+ * lifted onto the land (`y(i, j)`); uv spans the grid. Triangles split from the top-right
+ * to the bottom-left corner of each cell (as `terrain.ground` assumes for the land).
+ */
+function terrainGrid(x0: number, z0: number, nx: number, nz: number, step: number, y: (i: number, j: number) => number, color?: (i: number, j: number, y: number, slope: number, out: THREE.Color) => void): THREE.BufferGeometry {
+  const W = nx + 1;
+  const pos = new Float32Array(W * (nz + 1) * 3);
+  const uv = new Float32Array(W * (nz + 1) * 2);
+  const ys = new Float32Array(W * (nz + 1));
+  for (let j = 0; j <= nz; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const k = j * W + i;
+      const [bx, bz] = terrain.bend(x0 + i * step, z0 + j * step);
+      ys[k] = y(i, j);
+      pos.set([bx, ys[k], bz], k * 3);
+      uv.set([i / nx, j / nz], k * 2);
+    }
+  }
+  const idx = new Uint32Array(nx * nz * 6);
+  let n = 0;
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+      idx.set([a, c, b, b, c, d], n);
+      n += 6;
+    }
+  }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, w, 0, 0, w, 0, h, 0, 0, h], 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
-  g.setIndex([0, 2, 1, 0, 3, 2]);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeVertexNormals();
+  if (color) {
+    const col = new Float32Array(W * (nz + 1) * 3);
+    const nrm = g.getAttribute('normal');
+    const c = new THREE.Color();
+    for (let k = 0; k < W * (nz + 1); k++) {
+      color(k % W, Math.floor(k / W), ys[k], 1 - nrm.getY(k), c);
+      col.set([c.r, c.g, c.b], k * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
   return g;
 }
 
@@ -202,13 +240,17 @@ function windowMaterial(night: { value: number }): THREE.MeshLambertMaterial {
          varying float vLit;
          varying vec3 vWPos;
          varying vec3 vWNormal;
-         varying float vSeed;`,
+         varying float vSeed;
+         varying float vBaseY;`,
       )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
          mat4 lsIM = modelMatrix * instanceMatrix;
          vWPos = (lsIM * vec4(transformed, 1.0)).xyz;
+         // Heights are measured from the building's own ground (it may stand on a hill).
+         vBaseY = (lsIM * vec4(0.0, 0.0, 0.0, 1.0)).y;
+         vWPos.y -= vBaseY;
          vWNormal = normalize(mat3(lsIM) * objectNormal);
          vLit = aLit;
          vSeed = float(gl_InstanceID);`,
@@ -222,6 +264,7 @@ function windowMaterial(night: { value: number }): THREE.MeshLambertMaterial {
          varying vec3 vWPos;
          varying vec3 vWNormal;
          varying float vSeed;
+         varying float vBaseY;
          float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
       )
       .replace(
@@ -258,6 +301,8 @@ export class City {
   private litAttr!: THREE.InstancedBufferAttribute;
   private bodyMat: THREE.MeshLambertMaterial;
   private roofs: THREE.InstancedMesh[] = [];
+  /** Highways between towns (sim coordinates): fine for drawing, coarse for the terrain. */
+  private roadPaths: { a: number; b: number; fine: Float32Array; coarse: Float32Array }[] = [];
   /** Floor slabs shown in the cutaway view. */
   private slabs!: THREE.InstancedMesh;
   private slabCentre = new THREE.Vector3(1e9, 0, 1e9);
@@ -421,6 +466,7 @@ export class City {
     this.markers.count = mi;
     this.tape.count = ti;
     for (const im of [this.markers, this.tape]) {
+      terrain.placeInstances(im);
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
@@ -436,7 +482,7 @@ export class City {
     this.drawSites();
   }
 
-  /** Building sites with their overall progress, in world coordinates (for labels). */
+  /** Building sites with their overall progress, where they are drawn (for labels). */
   sitePoints(): { region: number; building: number; x: number; y: number; z: number; permille: number }[] {
     const out: { region: number; building: number; x: number; y: number; z: number; permille: number }[] = [];
     this.siteData.forEach((arr, ri) => {
@@ -450,7 +496,8 @@ export class City {
         const [x, y, bw, bd] = [s.buildings[bo + 1], s.buildings[bo + 2], s.buildings[bo + 3], s.buildings[bo + 4]];
         const permille = arr[o + 5];
         const full = d && d.roof !== 'None' ? BASE_H + d.floors * FLOOR_H : 0.3;
-        out.push({ region: s.info.id, building: arr[o], x: ox + x + bw / 2, y: full * Math.max(0.2, permille / 1000) + 0.8, z: oz + y + bd / 2, permille });
+        const p = terrain.place(ox + x + bw / 2, full * Math.max(0.2, permille / 1000) + 0.8, oz + y + bd / 2, new THREE.Vector3());
+        out.push({ region: s.info.id, building: arr[o], x: p.x, y: p.y, z: p.z, permille });
       }
     });
     return out;
@@ -529,6 +576,7 @@ export class City {
       im.count = n;
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      terrain.placeInstances(im);
     }
   }
 
@@ -537,6 +585,15 @@ export class City {
     const tagId = (t: string) => c.tags.indexOf(t);
     const outdoorTags = [tagId('park'), tagId('farm')].filter((x) => x >= 0);
     const siteTag = tagId('site');
+    // The land first: towns, highways and mountains decide every height (terrain.ts).
+    terrain.setTowns([
+      ...this.meta,
+      ...statics.filter((s) => !this.meta.some((m) => m.id === s.info.id)).map((s) => ({ id: s.info.id, origin: s.info.origin, size: Math.max(s.info.width, s.info.height), population: s.info.population })),
+    ]);
+    this.roadPaths = this.highwayPaths(statics);
+    terrain.setRoads(this.roadPaths.map((p) => p.coarse));
+    this.addLand(statics);
+    for (const s of statics) terrain.setRegion(s.info.id, s.info.origin, s.info.width, s.info.height, s.buildings, BUILDING_STRIDE);
     let totalBodies = 0;
     let gabled = 0;
     let flat = 0;
@@ -597,8 +654,11 @@ export class City {
       const solar = (s.info.techs ?? []).includes('solar_roofs');
       const [ox, oz] = origin;
       // Ground.
-      const ground = new THREE.Mesh(groundQuad(w, h), weatherize(new THREE.MeshLambertMaterial({ map: groundTexture(s.tiles, w, h) })));
-      ground.position.set(ox, 0, oz);
+      const map = terrain.regionMap(s.info.id)!;
+      const ground = new THREE.Mesh(
+        terrainGrid(ox, oz, w, h, 1, (i, j) => map.c[j * (w + 1) + i]),
+        weatherize(new THREE.MeshLambertMaterial({ map: groundTexture(s.tiles, w, h) })),
+      );
       ground.receiveShadow = true;
       this.layer.add(ground);
       const n = s.buildings.length / BUILDING_STRIDE;
@@ -854,8 +914,15 @@ export class City {
     this.layer.add(this.slabs);
     this.addTrees(trees);
     this.addHighways(statics);
-    this.addLand(statics);
+    this.addWoods(statics);
     this.addImpostors(statics);
+    // Everything built on the flat plane goes onto the land (trees: in colourTrees).
+    for (const o of this.layer.children) {
+      if (o instanceof THREE.InstancedMesh && !o.userData.onLand && o !== this.slabs) {
+        terrain.placeInstances(o);
+        o.userData.onLand = true;
+      }
+    }
   }
 
   /**
@@ -892,7 +959,7 @@ export class City {
   }
 
   /** Trees, recoloured as the seasons pass. */
-  private treeSets: { crowns: THREE.InstancedMesh; trees: [number, number, number][] }[] = [];
+  private treeSets: { crowns: THREE.InstancedMesh; trees: [number, number, number, number?][] }[] = [];
   private seasonDay = -1;
   setSeason(doy: number) {
     const day = Math.floor(doy);
@@ -901,32 +968,35 @@ export class City {
     for (const s of this.treeSets) this.colourTrees(s.crowns, s.trees);
   }
 
-  private colourTrees(crowns: THREE.InstancedMesh, trees: [number, number, number][]) {
+  private colourTrees(crowns: THREE.InstancedMesh, trees: [number, number, number, number?][]) {
     const m = new THREE.Matrix4();
     const col = new THREE.Color();
     const q = new THREE.Quaternion();
     const v = new THREE.Vector3();
     const sc = new THREE.Vector3();
     const day = Math.max(0, this.seasonDay);
-    trees.forEach(([x, z, r], i) => {
-      const s = (0.75 + r * 0.6) * seasonalTree(r, day, col);
+    trees.forEach(([x, z, r, k = 1], i) => {
+      const full = (0.75 + r * 0.6) * k;
+      const s = full * seasonalTree(r, day, col);
       // The crown shrinks towards the trunk top when bare.
-      m.compose(v.set(x, 0.9 * (0.75 + r * 0.6) * (1 - s / (0.75 + r * 0.6)), z), q, sc.set(s, s, s));
+      m.compose(v.set(x, 0.9 * full * (1 - s / full), z), q, sc.set(s, s, s));
       crowns.setMatrixAt(i, m);
       crowns.setColorAt(i, col);
     });
     crowns.instanceMatrix.needsUpdate = true;
     if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    terrain.placeInstances(crowns);
+    crowns.userData.onLand = true;
   }
 
-  private addTrees(trees: [number, number, number][]) {
+  private addTrees(trees: [number, number, number, number?][]) {
     const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.9, 0), weatherize(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), trees.length);
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.4, 0.12).translate(0, 0.2, 0), new THREE.MeshLambertMaterial({ color: 0x7a5236 }), trees.length);
     const m = new THREE.Matrix4();
     const col = new THREE.Color();
     const q = new THREE.Quaternion();
-    trees.forEach(([x, z, r], i) => {
-      const s = 0.75 + r * 0.6;
+    trees.forEach(([x, z, r, k], i) => {
+      const s = (0.75 + r * 0.6) * (k ?? 1);
       m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
       crowns.setMatrixAt(i, m);
       trunks.setMatrixAt(i, m);
@@ -943,58 +1013,114 @@ export class City {
     if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
   }
 
-  /** Highways (from the manifest) between the two towns' exits; drawn as straight or
-   * L-shaped strips. */
-  private addHighways(statics: RegionStatic[]) {
-    const mat = new THREE.MeshLambertMaterial({ color: 0x4a505c });
+  /**
+   * Highways between towns: from each town's exit straight out for a while, then a smooth
+   * winding curve across the country (Catmull-Rom through a few jittered points).
+   */
+  private highwayPaths(statics: RegionStatic[]): { a: number; b: number; fine: Float32Array; coarse: Float32Array }[] {
     const exit = (from: number, to: number) => {
       const s = statics.find((x) => x.info.id === from);
       const g = s?.info.gateways.find((x) => x.to_region === to);
       if (!s || !g || g.x === undefined || g.y === undefined) return null;
-      return { x: s.info.origin[0] + g.x + 0.5, z: s.info.origin[1] + g.y + 0.5 };
+      const x = s.info.origin[0] + g.x + 0.5, z = s.info.origin[1] + g.y + 0.5;
+      // Outwards: across the nearest edge of the town.
+      const [ox, oz] = s.info.origin;
+      const d = [x - ox, ox + s.info.width - x, z - oz, oz + s.info.height - z];
+      const k = d.indexOf(Math.min(...d));
+      const out = [[-1, 0], [1, 0], [0, -1], [0, 1]][k];
+      return { x, z, ox: out[0], oz: out[1] };
     };
-    const strip = (ax: number, az: number, bx: number, bz: number) => {
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.5) return;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(len + 1.4, 0.02, 1.4), mat);
-      m.position.set((ax + bx) / 2, 0.01, (az + bz) / 2);
-      m.rotation.y = -Math.atan2(bz - az, bx - ax);
-      this.layer.add(m);
-    };
-    // Maglev (Phase 7): a white elevated track beside highways whose towns both have it.
-    const railMat = new THREE.MeshLambertMaterial({ color: 0xf5f5f5 });
-    const maglev = (id: number) => (statics.find((x) => x.info.id === id)?.info.techs ?? []).includes('maglev');
-    const rail = (ax: number, az: number, bx: number, bz: number) => {
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.5) return;
-      const ang = -Math.atan2(bz - az, bx - ax);
-      const nx = -(bz - az) / len, nz = (bx - ax) / len;
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.7), railMat);
-      beam.position.set((ax + bx) / 2 + nx * 2.2, 1.1, (az + bz) / 2 + nz * 2.2);
-      beam.rotation.y = ang;
-      this.layer.add(beam);
-      for (let d = 0; d < len; d += 12) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.1, 0.25), railMat);
-        p.position.set(ax + ((bx - ax) * d) / len + nx * 2.2, 0.55, az + ((bz - az) * d) / len + nz * 2.2);
-        this.layer.add(p);
-      }
-    };
+    const paths: { a: number; b: number; fine: Float32Array; coarse: Float32Array }[] = [];
     for (const hw of this.highways) {
       const a = exit(hw.a, hw.b);
       const b = exit(hw.b, hw.a);
       if (!a || !b) continue;
-      strip(a.x, a.z, b.x, a.z);
-      strip(b.x, a.z, b.x, b.z);
-      if (maglev(hw.a) && maglev(hw.b)) {
-        rail(a.x, a.z, b.x, a.z);
-        rail(b.x, a.z, b.x, b.z);
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const lead = Math.min(60, len * 0.15);
+      const ctrl: [number, number][] = [
+        [a.x, a.z],
+        [a.x + a.ox * lead, a.z + a.oz * lead],
+      ];
+      const [sx, sz] = [a.x + a.ox * lead, a.z + a.oz * lead];
+      const [ex, ez] = [b.x + b.ox * lead, b.z + b.oz * lead];
+      const dl = Math.hypot(ex - sx, ez - sz) || 1;
+      const [nx, nz] = [-(ez - sz) / dl, (ex - sx) / dl];
+      const bends = Math.max(1, Math.round(dl / 220));
+      for (let k = 1; k <= bends; k++) {
+        const t = k / (bends + 1);
+        const off = (hash(hw.a * 31 + hw.b, k, 71) - 0.5) * Math.min(160, dl * 0.35);
+        ctrl.push([sx + (ex - sx) * t + nx * off, sz + (ez - sz) * t + nz * off]);
+      }
+      ctrl.push([ex, ez], [b.x, b.z]);
+      const curve = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+      const total = curve.getLength();
+      const fine = curve.getSpacedPoints(Math.max(8, Math.ceil(total / 3)));
+      const coarse = curve.getSpacedPoints(Math.max(4, Math.ceil(total / 30)));
+      paths.push({
+        a: hw.a,
+        b: hw.b,
+        fine: Float32Array.from(fine.flatMap((p) => [p.x, p.z])),
+        coarse: Float32Array.from(coarse.flatMap((p) => [p.x, p.z])),
+      });
+    }
+    return paths;
+  }
+
+  /** The highways as ribbons on the land, and the maglev beside them (Phase 7). */
+  private addHighways(statics: RegionStatic[]) {
+    const maglev = (id: number) => (statics.find((x) => x.info.id === id)?.info.techs ?? []).includes('maglev');
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const posts: THREE.Matrix4[] = [];
+    const beams: THREE.Matrix4[] = [];
+    const v = new THREE.Vector3();
+    for (const p of this.roadPaths) {
+      const n = p.fine.length / 2;
+      const rail = maglev(p.a) && maglev(p.b);
+      for (let i = 0; i < n; i++) {
+        const x = p.fine[i * 2], z = p.fine[i * 2 + 1];
+        const j = Math.min(n - 1, i + 1), k = Math.max(0, i - 1);
+        const tx = p.fine[j * 2] - p.fine[k * 2], tz = p.fine[j * 2 + 1] - p.fine[k * 2 + 1];
+        const tl = Math.hypot(tx, tz) || 1;
+        const [nx, nz] = [-tz / tl, tx / tl];
+        const base = pos.length / 3;
+        for (const side of [-1, 1]) {
+          const px = x + nx * side * 0.6, pz = z + nz * side * 0.6;
+          terrain.place(px, 0.12, pz, v);
+          pos.push(v.x, v.y, v.z);
+        }
+        if (i > 0) idx.push(base - 2, base, base - 1, base - 1, base, base + 1);
+        if (rail && i % 4 === 0 && i + 4 < n) {
+          // A beam to the point four steps on, on posts.
+          const x2 = p.fine[(i + 4) * 2] + nx * 2.2, z2 = p.fine[(i + 4) * 2 + 1] + nz * 2.2;
+          const x1 = x + nx * 2.2, z1 = z + nz * 2.2;
+          const len = Math.hypot(x2 - x1, z2 - z1);
+          const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(z2 - z1, x2 - x1));
+          beams.push(new THREE.Matrix4().compose(new THREE.Vector3((x1 + x2) / 2, 1.1, (z1 + z2) / 2), q, new THREE.Vector3(len, 0.18, 0.7)));
+          posts.push(new THREE.Matrix4().compose(new THREE.Vector3(x1, 0.55, z1), q, new THREE.Vector3(0.25, 1.1, 0.25)));
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const road = new THREE.Mesh(g, weatherize(new THREE.MeshLambertMaterial({ color: 0x4a505c, side: THREE.DoubleSide })));
+    road.receiveShadow = true;
+    this.layer.add(road);
+    if (beams.length) {
+      const railMat = new THREE.MeshLambertMaterial({ color: 0xf5f5f5 });
+      for (const list of [beams, posts]) {
+        const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), railMat, list.length);
+        list.forEach((m, k) => im.setMatrixAt(k, m));
+        this.layer.add(im);
       }
     }
   }
 
   /**
-   * Land around the towns: one flat lawn with scattered woods, so that the world never
-   * looks like it floats in the sky. This land is where towns will expand (Phase 4).
+   * Land around the towns: meadows rising into forested hills and rocky, snow-capped
+   * mountains between the towns. This land is where towns will expand (Phase 4).
    */
   private addLand(statics: RegionStatic[]) {
     // Every town, downloaded or not.
@@ -1009,50 +1135,51 @@ export class City {
       maxX = Math.max(maxX, x + w);
       maxZ = Math.max(maxZ, z + h);
     }
-    const margin = 2500;
-    const x0 = minX - margin, z0 = minZ - margin;
-    const w = maxX - minX + 2 * margin, d = maxZ - minZ + 2 * margin;
-    // The same grass as inside the towns (one texel per tile, the same per-tile noise), so
-    // the world reads as one flat lawn and the towns as what is built on it.
-    const T = 256;
-    const data = new Uint8Array(T * T * 4);
-    const [gr, gg, gb] = TILE_COLORS[0];
-    for (let y = 0; y < T; y++) {
-      for (let x = 0; x < T; x++) {
-        const i = (y * T + x) * 4;
-        const v = (hash(x, y) - 0.5) * 6;
-        data[i] = Math.max(0, Math.min(255, gr + v));
-        data[i + 1] = Math.max(0, Math.min(255, gg + v));
-        data[i + 2] = Math.max(0, Math.min(255, gb + v));
-        data[i + 3] = 255;
-      }
-    }
-    const tex = new THREE.DataTexture(data, T, T, THREE.RGBAFormat);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.generateMipmaps = true;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.repeat.set(w / T, d / T);
-    tex.anisotropy = 4;
-    tex.needsUpdate = true;
-    const g = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2);
-    const land = new THREE.Mesh(g, weatherize(new THREE.MeshLambertMaterial({ map: tex })));
-    land.position.set(x0 + w / 2, -0.04, z0 + d / 2);
-    this.layer.add(land);
-    // Woods: clusters of trees in a band around the towns.
-    const trees: [number, number, number][] = [];
-    for (let i = 0; i < 260; i++) {
-      const cx = minX - 400 + hash(i, 1, 91) * (maxX - minX + 800);
-      const cz = minZ - 400 + hash(i, 2, 91) * (maxZ - minZ + 800);
-      const inside = rects.some(([x, z, w, h]) => cx > x - 6 && cx < x + w + 6 && cz > z - 6 && cz < z + h + 6);
-      if (inside) continue;
-      const n = 8 + Math.floor(hash(i, 3, 91) * 30);
-      const r = 4 + hash(i, 4, 91) * 10;
+    const margin = 1600;
+    const step = 12;
+    const x0 = Math.floor((minX - margin) / step) * step, z0 = Math.floor((minZ - margin) / step) * step;
+    const nx = Math.ceil((maxX - minX + 2 * margin) / step), nz = Math.ceil((maxZ - minZ + 2 * margin) / step);
+    const land = terrain.buildLand(x0, z0, nx * step, nz * step, step);
+    const g = terrainGrid(x0, z0, nx, nz, step, (i, j) => land.y[j * land.nx + i], (i, j, y, slope, out) => landColor(y - terrain.base(x0 + i * step, z0 + j * step), slope, x0 + i * step, z0 + j * step, out));
+    const mesh = new THREE.Mesh(g, weatherize(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+    mesh.receiveShadow = true;
+    this.layer.add(mesh);
+    this.landRects = rects;
+    this.landBox = [minX, minZ, maxX, maxZ];
+  }
+
+  private landRects: number[][] = [];
+  private landBox = [0, 0, 0, 0];
+
+  /** Woods: clusters of trees in the countryside and forests on the hillsides. */
+  private addWoods(_statics: RegionStatic[]) {
+    const rects = this.landRects;
+    const [minX, minZ, maxX, maxZ] = this.landBox;
+    const trees: [number, number, number, number][] = [];
+    const inside = (x: number, z: number) => rects.some(([rx, rz, w, h]) => x > rx - 6 && x < rx + w + 6 && z > rz - 6 && z < rz + h + 6);
+    const onRoad = (x: number, z: number) =>
+      this.roadPaths.some((p) => {
+        for (let i = 0; i < p.coarse.length; i += 2) if (Math.abs(p.coarse[i] - x) < 18 && Math.abs(p.coarse[i + 1] - z) < 18) return true;
+        return false;
+      });
+    for (let i = 0; i < 900; i++) {
+      const cx = minX - 700 + hash(i, 1, 91) * (maxX - minX + 1400);
+      const cz = minZ - 700 + hash(i, 2, 91) * (maxZ - minZ + 1400);
+      if (inside(cx, cz)) continue;
+      const y = terrain.ground(cx, cz) - terrain.base(cx, cz);
+      // Forests on the lower slopes; bare rock and snow higher up; a few copses below.
+      const forest = y > 8 && y < 62;
+      if (!forest && hash(i, 5, 91) > 0.3) continue;
+      const n = forest ? 40 + Math.floor(hash(i, 3, 91) * 70) : 8 + Math.floor(hash(i, 3, 91) * 25);
+      const r = forest ? 14 + hash(i, 4, 91) * 22 : 4 + hash(i, 4, 91) * 10;
       for (let k = 0; k < n; k++) {
         const a = hash(i, k, 92) * Math.PI * 2;
         const rr = Math.sqrt(hash(i, k, 93)) * r;
-        trees.push([cx + Math.cos(a) * rr, cz + Math.sin(a) * rr, hash(i, k, 94)]);
+        const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+        if (inside(x, z) || onRoad(x, z)) continue;
+        const ty = terrain.ground(x, z) - terrain.base(x, z);
+        if (ty > 72) continue;
+        trees.push([x, z, forest ? hash(i, k, 94) * 0.3 : hash(i, k, 94), 1.8 + hash(i, k, 95) * 1.2]);
       }
     }
     this.addTrees(trees);
@@ -1117,6 +1244,6 @@ export class City {
       }
     }
     this.slabs.count = n;
-    this.slabs.instanceMatrix.needsUpdate = true;
+    terrain.placeInstances(this.slabs);
   }
 }

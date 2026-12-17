@@ -1,13 +1,19 @@
 // Renderer, isometric orthographic camera, controls and the day/night cycle.
 
 import * as THREE from 'three';
+import { terrain } from './terrain';
+
+const tmpView = new THREE.Vector3();
 import { daylight } from '../sim/time';
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.OrthographicCamera;
+  /** What the camera looks at, on the flat sim plane (see `view`). */
   readonly target = new THREE.Vector3();
+  /** The same point where it is drawn: bent and lifted onto the land (terrain.ts). */
+  readonly view = new THREE.Vector3();
   readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   readonly hemi = new THREE.HemisphereLight(0xdfefff, 0x6b8f4e, 1.2);
   /** World units visible vertically at zoom 1. */
@@ -70,8 +76,12 @@ export class Stage {
   }
 
   updateCamera() {
-    this.camera.position.copy(this.target).add(this.offset);
-    this.camera.lookAt(this.target);
+    // Follow the land smoothly (no jolt when the target crosses a street or a ridge).
+    const v = terrain.place(this.target.x, 0, this.target.z, tmpView);
+    if (!Number.isFinite(this.view.y) || this.view.distanceTo(v) > 30) this.view.copy(v);
+    else this.view.lerp(v, 0.25);
+    this.camera.position.copy(this.view).add(this.offset);
+    this.camera.lookAt(this.view);
     this.camera.updateMatrixWorld();
   }
 
@@ -94,8 +104,8 @@ export class Stage {
     this.hemi.intensity = (0.4 + 0.8 * d) * (1 + 0.25 * c);
     this.hemi.color.setRGB(0.6 + 0.35 * d, 0.65 + 0.32 * d, 0.85 + 0.15 * d);
     const angle = ((tick % 1440) / 1440) * Math.PI * 2;
-    this.sun.position.set(this.target.x + Math.cos(angle) * 100, 160, this.target.z + 80 + Math.sin(angle) * 40);
-    this.sun.target.position.copy(this.target);
+    this.sun.position.set(this.view.x + Math.cos(angle) * 100, this.view.y + 160, this.view.z + 80 + Math.sin(angle) * 40);
+    this.sun.target.position.copy(this.view);
     if (this.shadows) {
       // The shadow map covers what the camera sees; far away, no shadows at all.
       const half = Math.min(140, (this.viewSize / this.camera.zoom) * 0.9);

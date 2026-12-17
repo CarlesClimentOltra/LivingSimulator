@@ -431,6 +431,13 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   landscaping one unit per tile) and a big town founds another construction company when
   its builders are all busy.
 
+- **Hills, mountains and curved roads.** The world is no longer a flat board. The
+  renderer lays the sim's flat grid over rolling land: low-poly mountains with forests,
+  rock and snow; hill towns raised on a plateau; a slow bend of the plane that curves
+  long streets and the river; and highways that wind across the country. It is
+  render-only (`web/src/render/terrain.ts`), so the simulation and its golden hash are
+  unchanged. Buildings, people, vehicles, labels and picking all follow the ground.
+
 ## Continuous tracks (all phases)
 
 - Content: more professions, buildings, activities, name styles (good first issues).
