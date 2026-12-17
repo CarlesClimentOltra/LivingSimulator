@@ -418,6 +418,18 @@ Implemented as (numbers in ARCHITECTURE §13.1):
   under its name. The land around the towns is one flat lawn of the same grass as inside
   them (no more patchwork fields or pale squares under far towns), and each building
   site shows a small percentage badge that opens it.
+- **Neighbourhood styles and more to build.** Homes and offices now follow the style of
+  their district (24x24 tiles): the original pastels, Mediterranean (whitewash, terracotta
+  hipped roofs, balconies), Nordic (painted wood, steep dark roofs), brick terraces with
+  slate roofs and chimneys, and modern (white and grey boxes, flat or low roofs). Each town
+  has a style of its own over about half of it and the tall centre leans modern. Towns
+  also build *amenities* as they grow (one café per 260 residents, a park per 450, a
+  library per 3,000, a pool per 4,500…; `construction.ron`): the one furthest below its
+  share is next, public ones paid by the town hall and the rest by investors. New
+  buildings: library, swimming pool and bakery, with librarians, lifeguards and bakers
+  and two new outings. Building is faster (crews of eight, about half the work per tile,
+  landscaping one unit per tile) and a big town founds another construction company when
+  its builders are all busy.
 
 ## Continuous tracks (all phases)
 

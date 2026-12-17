@@ -86,4 +86,12 @@
     (id: "serve_sentence", name: "Serve a sentence", kind: Jail, place: Tag("jail"),
      effects: {"fun": -150, "social": 300, "energy": 400},
      minutes: (1440, 1440), ages: (16, 255), doing: "serving a sentence"),
+    // Amenities built as towns grow.
+    (id: "library", name: "Go to the library", kind: Leisure, place: Tag("library"),
+     effects: {"fun": 1300, "social": 400, "energy": 100},
+     minutes: (45, 120), ages: (6, 255), doing: "reading at the library"),
+
+    (id: "swim", name: "Go swimming", kind: Leisure, place: Tag("pool"),
+     effects: {"fun": 2200, "social": 700, "energy": -700, "hygiene": -300},
+     minutes: (45, 100), cost_cents: 450, ages: (5, 80), doing: "swimming"),
 ]

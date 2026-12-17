@@ -160,12 +160,59 @@ fn main() {
             None => World::new(1),
         };
         report("start", &w);
+        let t0 = w.regions.first().map(|r| r.tick).unwrap_or(0);
         for d in 1..=days {
             for _ in 0..TICKS_PER_DAY / 60 {
                 w.step_window();
             }
             if d % 30 == 0 {
                 report(&format!("+{d:>4}"), &w);
+            }
+        }
+        // What was built (or is being built) since the start.
+        for r in &w.regions {
+            for (fi, f) in r.systems.economy.firms.iter().enumerate() {
+                if f.kind != livingsim_content::FirmKind::Construction {
+                    continue;
+                }
+                let staff = (0..r.agents.len())
+                    .filter(|&a| r.agents.work[a] == f.building)
+                    .count();
+                println!(
+                    "{:<11} builder firm {fi}: open {} positions {} staff {staff} cash ${}",
+                    r.name(),
+                    f.open,
+                    f.positions,
+                    f.cash / 100
+                );
+            }
+            for p in r.open_projects() {
+                println!(
+                    "{:<11}   open {:<22} {:?} next {:?} done {} units {:?}",
+                    r.name(),
+                    r.project_label(p),
+                    p.phase,
+                    p.next,
+                    p.done,
+                    p.units
+                );
+            }
+            for p in &r.systems.construction.projects {
+                if p.started < t0 {
+                    continue;
+                }
+                let done = if p.finished > 0 {
+                    format!("built in {} days", (p.finished - p.started) / TICKS_PER_DAY)
+                } else {
+                    "under way".into()
+                };
+                println!(
+                    "{:<11} {:<24} {:?} {:?} {done}",
+                    r.name(),
+                    r.project_label(p),
+                    p.purpose,
+                    p.funder
+                );
             }
         }
         return;

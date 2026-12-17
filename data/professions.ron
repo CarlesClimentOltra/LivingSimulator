@@ -26,4 +26,8 @@
     (id: "real_estate_agent", name: "Real estate agent", wage_per_shift_cents: 13500, schedules: ["office_day"], min_age: 20, education: 2),
     (id: "childminder",     name: "Childminder",      wage_per_shift_cents: 10500, schedules: ["daycare_day"], min_age: 20, education: 1),
     (id: "builder",         name: "Construction worker", wage_per_shift_cents: 13000, schedules: ["early_shift"]),
+    // Amenities built as towns grow.
+    (id: "librarian",       name: "Librarian",        wage_per_shift_cents: 12500, schedules: ["retail"], min_age: 21, education: 2),
+    (id: "lifeguard",       name: "Lifeguard",        wage_per_shift_cents: 10000, schedules: ["early_shift", "late_shift"], min_age: 18, education: 1),
+    (id: "baker",           name: "Baker",            wage_per_shift_cents: 10000, schedules: ["early_shift"], min_age: 16),
 ]

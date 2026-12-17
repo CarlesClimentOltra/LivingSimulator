@@ -52,6 +52,10 @@ pub enum Purpose {
     Shop,
     Jobs,
     Street,
+    /// A business the town lacks for its size (café, gym, cinema…), paid by an investor.
+    Amenity,
+    /// A public amenity (park, library, pool, police…), paid by the town hall.
+    Civic,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -467,8 +471,8 @@ impl Region {
         let k = &c.construction;
         let tiles = d.width as u32 * d.depth as u32;
         if d.roof == livingsim_content::RoofKind::None {
-            // Parks, plazas and cemeteries: landscaping only.
-            return [tiles * k.foundation_per_tile, 0, 0];
+            // Parks, plazas and cemeteries: landscaping only (one unit per tile).
+            return [tiles, 0, 0];
         }
         [
             tiles * k.foundation_per_tile,
@@ -482,7 +486,12 @@ impl Region {
         let c = content();
         let k = &c.construction;
         let cat = catalog();
-        let capacity = (self.builders().len().max(1) * k.projects_per_firm as usize).max(2);
+        let capacity = self
+            .builders()
+            .iter()
+            .map(|&f| self.builder_crews(f))
+            .sum::<usize>()
+            .max(2);
         let mut budget = k.new_projects_per_week as usize;
         let active_of = |r: &Region, purpose: Purpose| {
             r.systems
@@ -586,8 +595,43 @@ impl Region {
             wants.push((Purpose::Jobs, options[pick as usize]));
         }
 
+        // Another construction company when the town outgrows the ones it has.
+        if let Some(def) = k.builder_firm {
+            let firms = self.builders().len() as u32;
+            let residents = (0..self.agents.len() as u32)
+                .filter(|&a| self.resident(a))
+                .count() as u32;
+            let planned = self.systems.construction.projects.iter().any(|p| {
+                p.phase != Phase::Finished
+                    && matches!(p.work, Work::Building { def: d, .. } if d == def)
+            });
+            if k.residents_per_builder_firm > 0
+                && firms > 0
+                && residents / k.residents_per_builder_firm > firms
+                && self.active_projects() >= capacity
+                && !planned
+            {
+                wants.insert(0, (Purpose::Amenity, def));
+            }
+        }
+        // Amenities: the one furthest below its share of the town (one per `n` residents).
+        if let Some(def) = self.amenity_wanted() {
+            let private = c.buildings[def as usize]
+                .firm
+                .as_ref()
+                .is_some_and(|f| f.kind != FirmKind::Public);
+            let purpose = if private {
+                Purpose::Amenity
+            } else {
+                Purpose::Civic
+            };
+            wants.push((purpose, def));
+        }
+
         for (purpose, def) in wants {
-            if budget == 0 || self.active_projects() >= capacity {
+            // A new construction company may start even when the builders are all busy.
+            let at_capacity = self.active_projects() >= capacity && Some(def) != k.builder_firm;
+            if budget == 0 || at_capacity {
                 break;
             }
             let size = c.buildings[def as usize].lot;
@@ -614,6 +658,54 @@ impl Region {
                 }
             }
         }
+    }
+
+    /// The amenity to build next, if the town is short of one and not already busy with
+    /// `amenity_projects` of them.
+    fn amenity_wanted(&self) -> Option<u16> {
+        let c = content();
+        let k = &c.construction;
+        let projects = &self.systems.construction.projects;
+        let busy = projects
+            .iter()
+            .filter(|p| {
+                p.phase != Phase::Finished && matches!(p.purpose, Purpose::Amenity | Purpose::Civic)
+            })
+            .count();
+        if k.amenities.is_empty() || busy >= k.amenity_projects as usize {
+            return None;
+        }
+        let residents = (0..self.agents.len() as u32)
+            .filter(|&a| self.resident(a))
+            .count() as u64;
+        let mut best: Option<(u64, u16)> = None;
+        for &(def, per) in &k.amenities {
+            if !self.building_unlocked(def) {
+                continue;
+            }
+            let target = residents / per as u64;
+            if target == 0 {
+                continue;
+            }
+            let built = self.buildings.def.iter().filter(|&&d| d == def).count() as u64;
+            let planned = projects
+                .iter()
+                .filter(|p| {
+                    p.phase != Phase::Finished
+                        && matches!(p.work, Work::Building { def: d, .. } if d == def)
+                })
+                .count() as u64;
+            let have = built + planned;
+            if have >= target {
+                continue;
+            }
+            // Shortfall as a share of the target (‰); ties go to the first in the list.
+            let short = (target - have) * 1000 / target;
+            if best.is_none_or(|(s, _)| short > s) {
+                best = Some((short, def));
+            }
+        }
+        best.map(|(_, d)| d)
     }
 
     /// Households that would like a home of their own.
@@ -678,7 +770,9 @@ impl Region {
         let monthly_spending: i64 = e.spending_30d.iter().sum::<i64>().max(1);
         let town_can = e.treasury > cost + monthly_spending;
         match purpose {
-            Purpose::Service | Purpose::Street => return town_can.then_some(Funder::Treasury),
+            Purpose::Service | Purpose::Street | Purpose::Civic => {
+                return town_can.then_some(Funder::Treasury)
+            }
             Purpose::Housing
                 if town_can && keyed(self.seed, t as u64, 3, 0xC0).is_multiple_of(3) =>
             {
@@ -756,19 +850,34 @@ impl Region {
         }
     }
 
+    /// Projects company `f` can work on at once: one per crew of builders on its staff, up
+    /// to `projects_per_firm` (a company still hiring takes no projects yet).
+    fn builder_crews(&self, f: u32) -> usize {
+        let k = &content().construction;
+        let b = self.systems.economy.firms[f as usize].building;
+        let builder = catalog().profession_builder;
+        let staff = (0..self.agents.len())
+            .filter(|&a| self.agents.work[a] == b && self.agents.profession[a] == builder)
+            .count();
+        (staff / k.crew_size.max(1) as usize).min(k.projects_per_firm as usize)
+    }
+
+    /// The company with the most free crews (the first one if all are busy).
     fn pick_builder(&self) -> u32 {
         let builders = self.builders();
         builders
             .into_iter()
-            .min_by_key(|f| {
+            .max_by_key(|f| {
+                let assigned = self
+                    .systems
+                    .construction
+                    .projects
+                    .iter()
+                    .filter(|p| p.phase != Phase::Finished && p.builder == *f)
+                    .count() as i64;
                 (
-                    self.systems
-                        .construction
-                        .projects
-                        .iter()
-                        .filter(|p| p.phase != Phase::Finished && p.builder == *f)
-                        .count(),
-                    *f,
+                    self.builder_crews(*f) as i64 - assigned,
+                    std::cmp::Reverse(*f),
                 )
             })
             .unwrap_or(NONE)

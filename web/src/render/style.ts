@@ -118,3 +118,109 @@ export class Batch {
     return im;
   }
 }
+
+// ---------------------------------------------------------------- architectural styles
+
+/** Roof shapes of pitched-roof buildings. */
+export type RoofShape = 'gable' | 'hip' | 'flat';
+
+/** A neighbourhood style: wall and roof palettes and how houses are roofed. */
+export interface ArchStyle {
+  id: string;
+  walls: number[];
+  roofs: number[];
+  /** Roof shapes of houses, picked by weight. */
+  shapes: [RoofShape, number][];
+  /** Roof height relative to the shorter side of the building. */
+  pitch: number;
+  /** Cornices and window trims. */
+  trim: number;
+  /** Balconies on apartment blocks (share of blocks). */
+  balconies: number;
+  /** Chimneys on houses (share of houses). */
+  chimneys: number;
+  /** Flat roofs (terraces) of the style's homes and offices. */
+  flatRoof: number;
+  /** Uses the building's own roof colour from the data (the original look). */
+  dataRoof?: boolean;
+}
+
+export const STYLES: ArchStyle[] = [
+  // The original pastel town.
+  { id: 'classic', walls: FACADES, roofs: [], shapes: [['gable', 1]], pitch: 0.45, trim: 0xffffff, balconies: 0.2, chimneys: 0.3, flatRoof: FLAT_ROOF, dataRoof: true },
+  // Whitewashed and ochre walls, terracotta hipped roofs, many balconies.
+  {
+    id: 'mediterranean',
+    walls: [0xf7f3ea, 0xf2e8d2, 0xefdcb2, 0xf5e3c4, 0xe9cfa6, 0xf4efe4],
+    roofs: [0xc8643c, 0xb95b37, 0xd27a4c, 0xc06e46],
+    shapes: [['hip', 3], ['gable', 1], ['flat', 1]],
+    pitch: 0.3,
+    trim: 0xfaf6ee,
+    balconies: 0.75,
+    chimneys: 0.1,
+    flatRoof: 0xefe8dc,
+  },
+  // Painted wooden houses (falu red, ochre, blue, green, white) under steep dark roofs.
+  {
+    id: 'nordic',
+    walls: [0xa9483a, 0xdcb252, 0x6f8fa6, 0x7f9b6c, 0xf0ede4, 0xb85c49, 0xe3c983],
+    roofs: [0x56616b, 0x5f544b, 0x4c5e53, 0x70503f],
+    shapes: [['gable', 1]],
+    pitch: 0.8,
+    trim: 0xf6f4ee,
+    balconies: 0.1,
+    chimneys: 0.5,
+    flatRoof: 0x9a938b,
+  },
+  // Red-brick terraces with slate roofs and white trims.
+  {
+    id: 'brick',
+    walls: [0xa65a42, 0x95503d, 0xb76d52, 0x9e6148, 0x8a4c3c],
+    roofs: [0x5a6069, 0x4e555d, 0x666a70],
+    shapes: [['gable', 3], ['hip', 1]],
+    pitch: 0.55,
+    trim: 0xf1ece4,
+    balconies: 0.15,
+    chimneys: 0.8,
+    flatRoof: 0xa39486,
+  },
+  // White, grey and dark-panel boxes with flat roofs and long balconies.
+  {
+    id: 'modern',
+    walls: [0xf4f4f1, 0xe2e5e7, 0xcdd3d8, 0x55616b, 0xe8e0d4, 0x9aa5ad],
+    roofs: [0x7d8790, 0x66717b, 0x8a7f74],
+    shapes: [['flat', 1], ['hip', 2]],
+    pitch: 0.22,
+    trim: 0xdfe3e6,
+    balconies: 0.6,
+    chimneys: 0,
+    flatRoof: 0xcdd2d6,
+  },
+];
+
+/**
+ * The style of the neighbourhood around a tile. Each town has a style of its own that
+ * covers about half of it; the rest is a patchwork of districts (24x24 tiles) in other
+ * styles, and the tall blocks of the centre lean modern.
+ */
+export function styleAt(region: number, tx: number, ty: number, floors: number, hash: (a: number, b: number, c?: number) => number): ArchStyle {
+  const home = 1 + Math.floor(hash(region, 7, 501) * (STYLES.length - 1));
+  const dx = Math.floor(tx / 24), dz = Math.floor(ty / 24);
+  const r = hash(dx + region * 131, dz, 502);
+  if (floors >= 6 && r < 0.7) return STYLES[4];
+  if (r < 0.5) return STYLES[home];
+  return STYLES[Math.floor(hash(dx + region * 131, dz, 503) * STYLES.length) % STYLES.length];
+}
+
+/** Picks one item of a palette, or a weighted shape, from a hash in [0, 1). */
+export function pick<T>(list: T[], r: number): T {
+  return list[Math.floor(r * list.length) % list.length];
+}
+export function pickShape(shapes: [RoofShape, number][], r: number): RoofShape {
+  const total = shapes.reduce((a, [, w]) => a + w, 0);
+  let x = r * total;
+  for (const [s, w] of shapes) {
+    if ((x -= w) < 0) return s;
+  }
+  return shapes[0][0];
+}

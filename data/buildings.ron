@@ -191,4 +191,19 @@
      name_patterns: ["{place} Greens", "{family} Vertical Farm"],
      firm: (kind: Farm, good: "food", per_shift: 160),
      color: "#a5d6a7", roof_color: "#2e7d32"),
+    // Amenities the town builds as it grows (construction.ron `amenities`); never placed
+    // by zoning, so generated towns start without them.
+    (id: "library", name: "Library", lot: Medium, size: (6, 5), floors: 2,
+     jobs: {"librarian": 6, "civil_servant": 1}, tags: ["library"], open: "09:00-20:00", open_days: "Mon-Sat",
+     capacity: 120, name_patterns: ["{place} Public Library", "{family} Library"],
+     color: "#d7ccc8", roof_color: "#5d4037"),
+    (id: "swimming_pool", name: "Swimming pool", lot: Medium, size: (6, 6), floors: 1,
+     jobs: {"lifeguard": 8, "civil_servant": 1}, tags: ["pool"], open: "07:00-21:30", open_days: "daily",
+     capacity: 150, name_patterns: ["{place} Swimming Pool", "{place} Baths"],
+     color: "#b3e5fc", roof_color: "#0277bd"),
+    (id: "bakery", name: "Bakery", lot: Small, size: (3, 3), floors: 1,
+     jobs: {"baker": 2, "shop_assistant": 2}, tags: ["grocery", "shop"], open: "07:00-20:00", open_days: "Mon-Sat",
+     stock: 600, capacity: 15, name_patterns: ["{family} Bakery", "{place} Bread", "{given}'s Bakery"],
+     firm: (kind: Shop, good: "food"),
+     color: "#ffe0b2", roof_color: "#8d6e63", roof: Gabled),
 ]
