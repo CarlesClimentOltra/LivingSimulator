@@ -617,7 +617,14 @@ on `SharedArrayBuffer`).
 * **LOD**: far → coloured points/billboards; mid → simple silhouettes; near → animated
   voxel characters (vertex-shader walk cycle). Close zoom makes roofs fade out to show
   interiors (sleeping, TV, desks) derived from activities.
-* **World map** zoom level: one flat lawn with the towns built on it; distant regions
+* **Terrain** (render-only, `web/src/render/terrain.ts`): the flat sim grid is laid over
+  rolling land. Gentle hills run under the towns, about half of the smaller towns sit
+  on a raised plateau, and low-poly mountains with forests, rock and snow fill the
+  country between towns, kept away from the highways. A slow bend of the whole plane
+  turns straight streets into curves. Building lots are levelled into terraces. Every
+  drawn thing goes through `terrain.place()`, so the sim stays a flat grid and its
+  hash does not change. Highways between towns are smooth winding curves.
+* **World map** zoom level: the land with the towns built on it; distant regions
   are impostors (grey blocks) built from their checkpoint summaries. Nothing is drawn
   over the map except small progress badges on building sites: the town picker, the
   world view, each town's history and its building sites live in the side panel (☰),

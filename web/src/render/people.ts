@@ -2,6 +2,14 @@
 // their trip routes (position = f(route, departure, arrival, now)).
 
 import * as THREE from 'three';
+import { terrain } from './terrain';
+
+/** Moves a point of the sim plane onto the land (terrain.ts); returns the turned yaw. */
+function onLand(pos: THREE.Vector3, yaw: number): number {
+  const turn = terrain.turn(pos.x, pos.z);
+  terrain.place(pos.x, pos.y, pos.z, pos);
+  return yaw + turn;
+}
 import {
   AGENT_STRIDE,
   A_ACT,
@@ -312,6 +320,7 @@ export class People {
   private kindOf: string[];
   /** Positions of agents by key (for following and the selection marker). */
   readonly lastPos = new Map<number, THREE.Vector3>();
+  private readonly lastSim = new Map<number, THREE.Vector3>();
   interiors = false;
   interiorCentre = new THREE.Vector3();
   interiorRadius = 45;
@@ -438,7 +447,7 @@ export class People {
         const type = Math.min(3, kind);
         if (n[type] >= 64) continue;
         const f = Math.min(1, Math.max(0, (t - dep) / Math.max(1, arr - dep)));
-        q.setFromAxisAngle(up, this.along(rt, f, 0.2, pos));
+        q.setFromAxisAngle(up, onLand(pos, this.along(rt, f, 0.2, pos)));
         m.compose(pos, q, one);
         const im = this.serviceMeshes[type];
         if (type === 0) im.setColorAt(n[0], col.setHex(COMPANIES[Math.floor(hash(from, 70) * COMPANIES.length)]));
@@ -509,7 +518,7 @@ export class People {
         const rt = this.routes.get(`${reg.id}/${routeKey(from, to, true)}`);
         if (!rt) continue;
         const f = Math.min(1, Math.max(0, (t - dep) / Math.max(1, arr - dep)));
-        q.setFromAxisAngle(up, this.along(rt, f, 0.25, pos));
+        q.setFromAxisAngle(up, onLand(pos, this.along(rt, f, 0.25, pos)));
         m.compose(pos, q, one);
         this.busMesh.setMatrixAt(n, m);
         this.busWheels.setMatrixAt(n, m);
@@ -542,7 +551,7 @@ export class People {
         const rt = this.routes.get(`${reg.id}/${routeKey(from, to, true)}`);
         if (!rt) continue;
         const f = Math.min(1, Math.max(0, (t - dep) / Math.max(1, arr - dep)));
-        const yaw = this.along(rt, f, 0.2, pos);
+        const yaw = onLand(pos, this.along(rt, f, 0.2, pos));
         q.setFromAxisAngle(up, yaw);
         m.compose(pos, q, one);
         this.police.setMatrixAt(n, m);
@@ -667,6 +676,7 @@ export class People {
     let fi = 0;
     const lying = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     this.lastPos.clear();
+    this.lastSim.clear();
     this.regions.forEach((reg, ri) => {
       const a = this.dyn.get(reg.id);
       if (!a) return;
@@ -681,6 +691,7 @@ export class People {
         let car = false;
         let walking = false;
         let onSite = false;
+        let furnish = false;
         let indoor = false;
         if (act === R_TRAVEL) {
           car = (info & F_CAR) !== 0;
@@ -707,9 +718,12 @@ export class People {
             pose = kind === 'Sleep' ? 2 : kind === 'Work' || kind === 'School' || kind === 'Relax' || kind === 'EatHome' || kind === 'EatOut' ? 1 : 0;
           }
           yaw = this.buildingSpot(reg, place, id, a[i + A_HOUSEHOLD], pos, def.floors, def.dwellings);
-          if (pose > 0 || (!outdoor && this.interiors)) fi = this.addFurniture(fi, pose, this.kindOf[act] ?? '', pos, yaw, a[i + A_HOUSEHOLD]);
+          furnish = pose > 0 || (!outdoor && this.interiors);
         }
         const key = (ri << 24) | id;
+        this.lastSim.set(key, pos.clone());
+        yaw = onLand(pos, yaw);
+        if (furnish) fi = this.addFurniture(fi, pose, this.kindOf[act] ?? '', pos, yaw, a[i + A_HOUSEHOLD]);
         this.lastPos.set(key, pos.clone());
         if (far) {
           if (pi < this.capacity) {
@@ -897,7 +911,13 @@ export class People {
     return null;
   }
 
+  /** Where the agent is drawn. */
   positionOf(regionIndex: number, agent: number): THREE.Vector3 | undefined {
     return this.lastPos.get((regionIndex << 24) | agent);
+  }
+
+  /** Where the agent is on the flat sim plane (for the camera target). */
+  simPositionOf(regionIndex: number, agent: number): THREE.Vector3 | undefined {
+    return this.lastSim.get((regionIndex << 24) | agent);
   }
 }

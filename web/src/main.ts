@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import './style.css';
+import { terrain } from './render/terrain';
 import { City, type Content } from './render/city';
 import { appearance, People } from './render/people';
 import { Stage } from './render/scene';
@@ -296,7 +297,7 @@ function updatePlaces() {
       const z = oz + s.buildings[o + 2] + s.buildings[o + 4] / 2;
       if (Math.abs(x - stage.target.x) > radius || Math.abs(z - stage.target.z) > radius) continue;
       const def = city.content.buildings[s.buildings[o]];
-      placeV.set(x, (def.roof === 'None' ? 0.6 : 0.15 + def.floors * 0.36) + 0.6, z).project(stage.camera);
+      terrain.place(x, (def.roof === 'None' ? 0.6 : 0.15 + def.floors * 0.36) + 0.6, z, placeV).project(stage.camera);
       const sx = ((placeV.x + 1) / 2) * rect.width;
       const sy = ((1 - placeV.y) / 2) * rect.height;
       if (Math.abs(placeV.x) > 1 || Math.abs(placeV.y) > 1) continue;
@@ -530,7 +531,7 @@ function frame() {
   city.setSeason(weather.doy);
   people.weather = weather;
   const el = stage.renderer.domElement;
-  precipitation.update(weather, stage.target, stage.unitsPerPixel() * Math.max(el.clientWidth, el.clientHeight) * 1.2, stage.renderer.getPixelRatio(), now);
+  precipitation.update(weather, stage.view, stage.unitsPerPixel() * Math.max(el.clientWidth, el.clientHeight) * 1.2, stage.renderer.getPixelRatio(), now);
   const zoom = stage.camera.zoom;
   const wantInteriors = zoom > 4;
   if (wantInteriors !== interiorsOn) {
@@ -548,7 +549,8 @@ function frame() {
     marker.visible = !!pos;
     if (pos) {
       marker.position.set(pos.x, pos.y + 0.9 + Math.sin(now / 250) * 0.06, pos.z);
-      if (following) stage.target.lerp(new THREE.Vector3(pos.x, 0, pos.z), 0.08);
+      const sim = people.simPositionOf(ri, selected.agent);
+      if (following && sim) stage.target.lerp(new THREE.Vector3(sim.x, 0, sim.z), 0.08);
     }
   } else {
     marker.visible = false;
